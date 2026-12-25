@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api, fileUrl, uploadImage } from "@/lib/api";
 import { applicationPayload, piecesPer, type ApplicationForm } from "./schema";
 import { sourceOf, useFieldColours } from "./field-source";
+import { SealCropDialog } from "./seal-crop-dialog";
 import { takeSealPhoto } from "./seal-photo";
 
 /**
@@ -484,32 +485,44 @@ function Cell({ cell, ...rest }: { cell: CellBox & Part } & CellProps) {
   );
 }
 
-/** Takes a photo of the seal and fills in the number read from it. */
+/** Takes a photo of the seal, lets the user crop to the number, then fills it in. */
 function SealCamera({ label, style, hasPhoto, onFile }: { label: string; style: React.CSSProperties; hasPhoto: boolean; onFile: (file: File) => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<File | null>(null);
   return (
-    <label
-      title={busy ? "Reading the photo…" : hasPhoto ? "Photo added. Click to use another one" : "Upload a photo of the seal to fill in its number"}
-      className={`absolute z-[1] cursor-pointer rounded p-0.5 focus-within:ring-2 focus-within:ring-primary ${hasPhoto ? "text-green-700" : "text-primary"} hover:bg-white`}
-      style={style}
-    >
-      {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
-      <input
-        type="file"
-        accept="image/jpeg,image/png"
-        aria-label={`Photo for the ${label.toLowerCase()}`}
-        disabled={busy}
-        className="sr-only"
-        onChange={async (e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (!file) return;
+    <>
+      <label
+        title={busy ? "Reading the photo…" : hasPhoto ? "Photo added. Click to use another one" : "Upload a photo of the seal, crop the number, and fill it in"}
+        className={`absolute z-[1] cursor-pointer rounded p-0.5 focus-within:ring-2 focus-within:ring-primary ${hasPhoto ? "text-green-700" : "text-primary"} hover:bg-white`}
+        style={style}
+      >
+        {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
+        <input
+          type="file"
+          accept="image/jpeg,image/png"
+          aria-label={`Photo for the ${label.toLowerCase()}`}
+          disabled={busy}
+          className="sr-only"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) setPending(file);
+          }}
+        />
+      </label>
+      <SealCropDialog
+        file={pending}
+        open={Boolean(pending)}
+        label={label}
+        onCancel={() => setPending(null)}
+        onCropped={async (file) => {
+          setPending(null);
           setBusy(true);
           await onFile(file);
           setBusy(false);
         }}
       />
-    </label>
+    </>
   );
 }
 

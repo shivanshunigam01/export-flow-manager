@@ -9,6 +9,7 @@ import { sourceOf, useFieldColours, type Source } from "./field-source";
 import { MultiSelect } from "@/components/multi-select";
 import { bankFields, useMaster } from "./application-form";
 import { supplierNames, toggleBill, toggleParty, toggleSupplier } from "./parties";
+import { SealCropDialog } from "./seal-crop-dialog";
 import { takeSealPhoto } from "./seal-photo";
 import type { ApplicationForm } from "./schema";
 
@@ -90,14 +91,14 @@ export function OtherDetails({ form, disabled }: { form: UseFormReturn<Applicati
       </Section>
 
       <Section title="Photos">
-        <p className="text-xs text-muted-foreground">The number is read from each seal photo and filled in for you. Check it against the photo. Seal photos are needed before the packing list can be issued.</p>
+        <p className="text-xs text-muted-foreground">Crop each seal photo to the number so it can be read clearly. Check the filled-in number against the photo. Seal photos are needed before the packing list can be issued.</p>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {values.items.map((it, i) => (
             <Photo key={`i${i}`} label={it.description || `Product ${i + 1}`} url={it.image_url} onFile={(f) => upload(`items.${i}.image_url`, "products", f)} />
           ))}
           {values.containers.flatMap((c, i) => [
-            <Photo key={`l${i}`} label={`Line seal ${c.line_seal_no || i + 1}`} url={c.line_seal_photo_url} onFile={(f) => seal(i, "line", f)} busyText="Reading the number…" />,
-            <Photo key={`e${i}`} label={`Electronic seal ${c.electronic_seal_no || i + 1}`} url={c.electronic_seal_photo_url} onFile={(f) => seal(i, "electronic", f)} busyText="Reading the number…" />,
+            <Photo key={`l${i}`} label={`Line seal ${c.line_seal_no || i + 1}`} url={c.line_seal_photo_url} onFile={(f) => seal(i, "line", f)} busyText="Reading the number…" cropSeal />,
+            <Photo key={`e${i}`} label={`Electronic seal ${c.electronic_seal_no || i + 1}`} url={c.electronic_seal_photo_url} onFile={(f) => seal(i, "electronic", f)} busyText="Reading the number…" cropSeal />,
           ])}
         </div>
       </Section>
@@ -189,24 +190,52 @@ function Preview({ title, parties }: { title: string; parties: { name: string; a
     </div>
   );
 }
-function Photo({ label, url, onFile, busyText = "Uploading…" }: { label: string; url?: string; onFile: (f?: File) => Promise<unknown>; busyText?: string }) {
+function Photo({ label, url, onFile, busyText = "Uploading…", cropSeal }: { label: string; url?: string; onFile: (f?: File) => Promise<unknown>; busyText?: string; cropSeal?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState("");
+  const [pending, setPending] = useState<File | null>(null);
+
+  async function send(file?: File) {
+    setBusy(true);
+    await onFile(file);
+    setBusy(false);
+  }
+
   return (
-    <label className="flex cursor-pointer items-center gap-3 rounded border p-2 hover:bg-muted/40">
-      {url && url !== missing ? <img src={fileUrl(url)} alt="" onError={() => setMissing(url)} className="h-14 w-14 rounded border object-cover" /> : <span className="grid h-14 w-14 place-items-center rounded border border-dashed text-[10px] text-muted-foreground">No photo</span>}
-      <span className="min-w-0 text-xs">
-        <span className="block truncate font-medium">{label}</span>
-        <span className="text-primary">{busy ? busyText : url ? "Change photo" : "Upload JPG or PNG"}</span>
-      </span>
-      <input type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy} onChange={async (e) => {
-        const file = e.target.files?.[0];
-        e.target.value = "";
-        setBusy(true);
-        await onFile(file);
-        setBusy(false);
-      }} />
-    </label>
+    <>
+      <label className="flex cursor-pointer items-center gap-3 rounded border p-2 hover:bg-muted/40">
+        {url && url !== missing ? <img src={fileUrl(url)} alt="" onError={() => setMissing(url)} className="h-14 w-14 rounded border object-cover" /> : <span className="grid h-14 w-14 place-items-center rounded border border-dashed text-[10px] text-muted-foreground">No photo</span>}
+        <span className="min-w-0 text-xs">
+          <span className="block truncate font-medium">{label}</span>
+          <span className="text-primary">{busy ? busyText : url ? "Change photo" : cropSeal ? "Upload, crop & read" : "Upload JPG or PNG"}</span>
+        </span>
+        <input
+          type="file"
+          accept="image/jpeg,image/png"
+          className="sr-only"
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            if (cropSeal) setPending(file);
+            else void send(file);
+          }}
+        />
+      </label>
+      {cropSeal && (
+        <SealCropDialog
+          file={pending}
+          open={Boolean(pending)}
+          label={label}
+          onCancel={() => setPending(null)}
+          onCropped={async (file) => {
+            setPending(null);
+            await send(file);
+          }}
+        />
+      )}
+    </>
   );
 }
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

@@ -105,6 +105,22 @@ export async function apiUpload<T = unknown>(path: string, form: FormData): Prom
   return unwrap<T>(data, res.status);
 }
 
+/** Uploads a JPG or PNG and returns its address. */
+export async function uploadImage(file: File, folder: string) {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("folder", folder);
+  return (await apiUpload<{ url: string }>("/api/uploads/image", body)).url;
+}
+
+export type SealReading = { url: string; number: string; sure: boolean; options: string[] };
+/** Stores a seal photo. The server reads the number printed on the seal. */
+export async function uploadSeal(file: File) {
+  const body = new FormData();
+  body.append("file", file);
+  return apiUpload<SealReading>("/api/uploads/seal", body);
+}
+
 export function fileUrl(url?: string | null) {
   if (!url) return "";
   if (url.startsWith("http")) return url;
@@ -123,6 +139,20 @@ export async function downloadDocument(id: string, filename = "document.pdf") {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** A PDF or Excel file made from the form as it stands, without saving it or using up a document number. */
+export async function fetchPreview(type: string, application: unknown) {
+  const res = await fetch(`${apiBase()}/api/applications/preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken() || ""}` },
+    body: JSON.stringify({ type, application }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(data?.message || "The file could not be created", res.status, data?.code);
+  }
+  return res.blob();
 }
 
 export async function downloadBilling(id: string, filename = "bill.pdf") {

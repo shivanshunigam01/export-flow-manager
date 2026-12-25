@@ -25,7 +25,12 @@ export const itemSchema = z.object({
   dimensions: z.string().default(""),
   hsn_code: z.string().default(""),
   quantity: z.coerce.number().optional().nullable(),
-  unit: z.string().default("PCS"),
+  unit: z.string().default("SET"),
+  pcs_per_unit: z.coerce.number().optional().nullable(),
+  inr_rate: z.coerce.number().optional().nullable(),
+  pi_note: z.string().optional().default(""),
+  /** Dollar rate a rupee proforma rate was worked out from. */
+  usd_rate: z.coerce.number().optional().nullable(),
   rate: z.coerce.number().optional().nullable(),
   amount: z.coerce.number().optional().nullable(),
   net_weight: z.coerce.number().optional().nullable(),
@@ -49,18 +54,24 @@ export const gstBillSchema = z.object({
   bill_date: z.string().default(""),
   company_name: z.string().default(""),
   gst_no: z.string().default(""),
+  supplier_id: z.string().optional().default(""),
+});
+
+export const partySchema = z.object({
+  name: z.string().default(""),
+  address: z.string().default(""),
+  phone: z.string().default(""),
+  customer_id: z.string().optional().default(""),
 });
 
 export const applicationSchema = z.object({
-  exporter_name: z.string().default("SHREE HARI EXPORT HOUSE"),
-  exporter_address: z.string().default(
-    "SHOP NO. 1, SECOND FLOOR, SURVEY NO. 95 P2, PLOT NO. 2, NEAR NILKANTH PARK SOCIETY, MAHENDRANAGAR BUS STAND, MORBI HALVAD ROAD, MAHENDRANAGAR, MORBI-363642, GUJARAT, INDIA",
-  ),
-  iec_no: z.string().default("ADSFS7838P1ZX"),
-  gst_no: z.string().default("24ADSFS7838P1ZX"),
-  bin_no: z.string().default("ADSFS7838P1ZX FT 001"),
-  aeo_no: z.string().default("IN ADSFS7838P1F214"),
-  state_of_origin: z.string().default("GUJARAT"),
+  exporter_name: z.string().default(""),
+  exporter_address: z.string().default(""),
+  iec_no: z.string().default(""),
+  gst_no: z.string().default(""),
+  bin_no: z.string().default(""),
+  aeo_no: z.string().default(""),
+  state_of_origin: z.string().default(""),
   lut_no: z.string().default(""),
   invoice_no: z.string().default(""),
   invoice_date: z.string().default(""),
@@ -74,6 +85,12 @@ export const applicationSchema = z.object({
   vgm_date: z.string().default(""),
   price_increase: z.coerce.number().default(0),
   freight: z.coerce.number().default(0),
+  cif_insurance: z.coerce.number().default(0),
+  cif_freight: z.coerce.number().default(0),
+  gateway_port: z.string().default(""),
+  inr_payment_terms: z.string().default(""),
+  igst_bond_text: z.string().default(""),
+  location_code: z.string().default(""),
   transit_note: z.string().default(""),
   consignee_name: z.string().default(""),
   consignee_address: z.string().default(""),
@@ -87,11 +104,14 @@ export const applicationSchema = z.object({
   notify_phone: z.string().default(""),
   second_notify: z.string().default(""),
   third_party: z.string().default(""),
-  other_consignees: z.array(z.object({
-    name: z.string().default(""),
-    address: z.string().default(""),
-    phone: z.string().default(""),
-  })).default([]),
+  other_consignees: z.array(partySchema).default([]),
+  other_notify: z.array(partySchema).default([]),
+  load_no: z.string().default(""),
+  invoice_note: z.string().default(""),
+  packing_note: z.string().default(""),
+  way_bills: z.array(z.string()).default([]),
+  proforma_id: z.string().default(""),
+  show_bank: z.boolean().default(true),
   supplier_id: z.string().default(""),
   supplier_name: z.string().default(""),
   supplier_address: z.string().default(""),
@@ -128,62 +148,82 @@ export const applicationSchema = z.object({
   bank_branch: z.string().default(""),
   loading_charge: z.coerce.number().default(0),
   amount_in_words: z.string().default(""),
-  declaration: z.string().default(
-    "We declare that this Invoice show the actual price of the goods described and that all the particulars are true and correct",
-  ),
+  declaration: z.string().default(""),
   permission_no: z.string().default(""),
   commissionerate: z.string().default(""),
+  branch_code: z.string().default(""),
+  vgm_official: z.string().default(""),
+  vgm_contact: z.string().default(""),
+  shipper_address: z.string().default(""),
   examination_date: z.string().default(""),
-  examining_officer: z.string().default("SELF SEALING"),
+  examining_officer: z.string().default(""),
   containers: z.array(containerSchema).default([]),
   items: z.array(itemSchema).default([]),
   packing_lines: z.array(packingLineSchema).default([]),
   gst_bills: z.array(gstBillSchema).default([]),
 });
 
+/** Where each company detail in Settings goes on a new application. */
+export const FROM_SETTINGS = {
+  exporter_name: "companyName",
+  exporter_address: "exporterAddress",
+  iec_no: "iec",
+  gst_no: "gstin",
+  bin_no: "bin",
+  aeo_no: "aeo",
+  lut_no: "lutNo",
+  state_of_origin: "stateOfOrigin",
+  declaration: "declaration",
+  commissionerate: "commissionerate",
+  branch_code: "branchCode",
+  examining_officer: "examiningOfficer",
+  permission_no: "permissionNo",
+  vgm_official: "vgmOfficial",
+  shipper_address: "letterheadAddress",
+} as const;
+
 export type ApplicationForm = z.infer<typeof applicationSchema>;
 
-export const FORM_STEPS = [
-  { key: "info", label: "Application" },
-  { key: "customer", label: "Customer" },
-  { key: "supplier", label: "Supplier" },
-  { key: "products", label: "Products" },
-  { key: "invoice", label: "Invoice" },
-  { key: "packing", label: "Packing" },
-  { key: "containers", label: "Containers" },
-  { key: "shipping", label: "Shipping" },
-  { key: "docs", label: "Certificates" },
-  { key: "review", label: "Review" },
-] as const;
+export const emptyRow = {
+  items: () => ({ product_id: "", description: "", dimensions: "", hsn_code: "", quantity: null, unit: "SET", pcs_per_unit: 2, rate: null, inr_rate: null, amount: null, packages: null, net_weight: null, gross_weight: null, brand_name: "", image_url: "", pi_note: "" }),
+  containers: () => containerSchema.parse({}),
+  packing_lines: () => packingLineSchema.parse({ pcs: null, per_pcs_net: null, per_pcs_gross: null, net_weight: null, gross_weight: null }),
+  gst_bills: () => gstBillSchema.parse({}),
+  other_consignees: () => partySchema.parse({}),
+  other_notify: () => partySchema.parse({}),
+};
+
+/** One set is two pieces. Unknown units say nothing about pieces. */
+export const piecesPer = (unit: string) => (/^sets?$/i.test(unit.trim()) ? 2 : /^(pcs?|pieces?|nos?)\.?$/i.test(unit.trim()) ? 1 : null);
+
+/** Values kept together in one text, such as "69101000, 69109000". */
+export const splitList = (text?: string | null) => (text ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+export const joinList = (...texts: (string | null | undefined)[]) => [...new Set(texts.flatMap(splitList))].join(", ");
 
 export function emptyApplication(): ApplicationForm {
-  return applicationSchema.parse({
-    containers: [{ container_no: "", line_seal_no: "", electronic_seal_no: "", size: "40 FT", quantity: "1x40 FT" }],
-    items: [{ description: "", quantity: null, unit: "PCS", rate: null, amount: null, net_weight: null, gross_weight: null, packages: null, dimensions: "", hsn_code: "", image_url: "" }],
-    packing_lines: [],
-    gst_bills: [{ bill_no: "", bill_date: "", company_name: "", gst_no: "" }],
-    other_consignees: [],
-  });
+  return {
+    ...applicationSchema.parse({}),
+    items: [emptyRow.items()],
+    containers: [emptyRow.containers()],
+    packing_lines: [emptyRow.packing_lines()],
+    gst_bills: [emptyRow.gst_bills()],
+  };
 }
 
+/** Saved applications may miss newer fields or have empty lists. Every sheet needs at least one row to type into. */
+export function formValues(saved?: Partial<ApplicationForm>): ApplicationForm {
+  const empty = emptyApplication();
+  const out: any = { ...empty };
+  for (const [key, value] of Object.entries(saved ?? {})) if (value != null) out[key] = value;
+  for (const list of ["items", "containers", "packing_lines", "gst_bills"] as const) if (!out[list]?.length) out[list] = empty[list];
+  return out;
+}
+
+/** The server works out every total, so only the typed values are sent. */
 export function applicationPayload(form: ApplicationForm, extra: Record<string, unknown> = {}) {
-  const extras = Number(form.loading_charge || 0) + Number(form.price_increase || 0) + Number(form.freight || 0);
-  const total_amount = (form.items ?? []).reduce((s, it) => s + (Number(it.amount) || 0), 0) + extras;
-  const total_packages = (form.items ?? []).reduce((s, it) => s + (Number(it.packages) || 0), 0);
-  const total_net_weight = (form.items ?? []).reduce((s, it) => s + (Number(it.net_weight) || 0), 0);
-  const total_gross_weight = (form.items ?? []).reduce((s, it) => s + (Number(it.gross_weight) || 0), 0);
-  const rate = Number(form.exchange_rate) || 0;
-  const fx_amount = total_amount;
-  const inr_amount = rate ? Number((fx_amount * rate).toFixed(2)) : Number(form.inr_amount) || 0;
   const vgm_date = form.vgm_date || form.examination_date || "";
   return {
     ...form,
-    total_amount,
-    total_packages,
-    total_net_weight,
-    total_gross_weight,
-    fx_amount,
-    inr_amount,
     vgm_date,
     examination_date: vgm_date,
     meta: {
@@ -193,5 +233,16 @@ export function applicationPayload(form: ApplicationForm, extra: Record<string, 
       bank_ifsc: form.bank_ifsc,
     },
     ...extra,
+  };
+}
+
+/** Rows that were opened but never filled in are not saved. */
+export function savePayload(form: ApplicationForm, extra: Record<string, unknown> = {}) {
+  return {
+    ...applicationPayload(form, extra),
+    packing_lines: form.packing_lines.filter((p) => p.description?.trim() || Number(p.pcs)),
+    other_consignees: form.other_consignees.filter((p) => p.name?.trim()),
+    other_notify: form.other_notify.filter((p) => p.name?.trim()),
+    gst_bills: form.gst_bills.filter((b) => b.bill_no?.trim() || b.company_name?.trim() || b.gst_no?.trim()),
   };
 }

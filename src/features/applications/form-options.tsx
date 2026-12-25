@@ -1,0 +1,149 @@
+import type { UseFormReturn } from "react-hook-form";
+import { Link } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+import { useAuth } from "@/features/auth/auth-context";
+import { useMaster } from "./application-form";
+import type { ApplicationForm } from "./schema";
+
+type FormProps = { form: UseFormReturn<ApplicationForm>; disabled?: boolean };
+const BOX = "h-7 rounded border border-input bg-background px-2 text-xs";
+const money = (n: number) => Math.round(n * 100) / 100;
+
+export type FxRate = { id: string; rate_date: string; usd_inr: number; note?: string; created_by_name?: string };
+export function useDollarRate() {
+  return useQuery({ queryKey: ["fx-rates"], queryFn: () => api<{ items: FxRate[]; date: string; today: FxRate | null }>("/api/fx-rates") });
+}
+
+/** The dollar rate for this one document, next to today's rate so an old one is noticed. */
+export function DollarRate({ form, disabled, proforma }: FormProps & { proforma?: boolean }) {
+  const { can } = useAuth();
+  const { data } = useDollarRate();
+  const rate = Number(form.watch("exchange_rate")) || 0;
+  const today = data?.today?.usd_inr;
+  if (!proforma && (form.watch("invoice_currency") || "USD") !== "USD") return null;
+
+  function change(next: number | null) {
+    // Rupee rates that came from a dollar rate move with it. Rates typed by hand stay.
+    if (proforma) {
+      form.getValues("items").forEach((it, i) => {
+        if (it.usd_rate && next && (!it.rate || Number(it.rate) === money(it.usd_rate * rate))) form.setValue(`items.${i}.rate`, money(it.usd_rate * next), { shouldDirty: true });
+      });
+    }
+    form.setValue("exchange_rate", next, { shouldDirty: true });
+  }
+  return (
+    <div className="flex items-center gap-2">
+      <label className="flex items-center gap-1.5">
+        <span className="font-medium">1 USD = ₹</span>
+        <input aria-label="Dollar rate for this document" inputMode="decimal" type="number" step="0.01" min="0" disabled={disabled} className={`${BOX} w-24 tabular-nums`} value={form.watch("exchange_rate") ?? ""} onChange={(e) => change(e.target.value === "" ? null : Number(e.target.value))} />
+      </label>
+      {data && !today && (
+        <span className="text-amber-800">
+          Today's rate is not set.{" "}
+          {can("fx.manage") && <Link to="/fx" className="font-medium underline">Set it</Link>}
+        </span>
+      )}
+      {today != null && today !== rate && !disabled && (
+        <button type="button" className="rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-900 hover:bg-amber-200" onClick={() => change(today)}>Today is ₹{today}. Use it</button>
+      )}
+      {today != null && today === rate && <span className="text-muted-foreground">Today's rate</span>}
+    </div>
+  );
+}
+
+export function useAddLoad() {
+  const qc = useQueryClient();
+  return async (name: string) => {
+    try {
+      await api("/api/masters/loads", { method: "POST", json: { name: name.trim() } });
+      await qc.invalidateQueries({ queryKey: ["master", "loads"] });
+      return true;
+    } catch (e: any) {
+      toast.error(e.message ?? "The load number could not be saved");
+      return false;
+    }
+  };
+}
+
+export function LoadNumber({ form, disabled }: FormProps) {
+  const { can } = useAuth();
+  const { data: loads } = useMaster("loads");
+  const addLoad = useAddLoad();
+  const value = form.watch("load_no") || "";
+  const set = (v: string) => form.setValue("load_no", v, { shouldDirty: true });
+  async function pick(v: string) {
+    if (v !== "+new") return set(v);
+    const name = window.prompt("New load number")?.trim();
+    if (name && (await addLoad(name))) set(name);
+  }
+  return (
+    <label className="flex items-center gap-1.5">
+      <span className="font-medium">Load number</span>
+      <select disabled={disabled} className={`${BOX} min-w-36`} value={value} onChange={(e) => void pick(e.target.value)}>
+        <option value="">None</option>
+        {value && !loads?.some((l) => l.name === value) && <option value={value}>{value}</option>}
+        {(loads ?? []).map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}
+        {can("masters.create") && <option value="+new">+ Add a load number…</option>}
+      </select>
+    </label>
+  );
+}
+
+const rupeeCountry = (text: string) => /nepal|bhutan/i.test(text);
+
+/** Currency and bank choice of a proforma. */
+export function ProformaOptions({ form, disabled }: FormProps) {
+  const currency = form.watch("invoice_currency") === "INR" ? "INR" : "USD";
+  const destination = form.watch("final_destination_text");
+  const bank = form.watch("show_bank") !== false;
+  const set = (path: any, value: any) => form.setValue(path, value, { shouldDirty: true });
+
+  function switchTo(next: string) {
+    if (next === currency) return;
+    const ex = Number(form.getValues("exchange_rate")) || 0;
+    form.getValues("items").forEach((it, i) => {
+      if (!it.rate) return;
+      if (next === "INR") {
+        set(`items.${i}.usd_rate`, it.rate);
+        set(`items.${i}.rate`, ex ? money(Number(it.rate) * ex) : null);
+      } else {
+        set(`items.${i}.rate`, it.usd_rate || (ex ? money(Number(it.rate) / ex) : null));
+        set(`items.${i}.usd_rate`, null);
+      }
+    });
+    set("invoice_currency", next);
+    if (next === "INR" && destination && !rupeeCountry(destination)) {
+      set("final_destination_text", "");
+      set("country_id", "");
+    }
+  }
+  return (
+    <>
+      <Toggle label="Currency" disabled={disabled} value={currency} onChange={switchTo} options={[["USD", "USD"], ["INR", "INR"]]} />
+      <Toggle label="Bank details" disabled={disabled} value={bank ? "yes" : "no"} onChange={(v) => set("show_bank", v === "yes")} options={[["yes", "Yes"], ["no", "No"]]} />
+      {currency === "INR" && !rupeeCountry(destination) && (
+        <span className="flex items-center gap-1.5 text-amber-800">
+          INR is only for Nepal and Bhutan. Deliver to:
+          {["NEPAL", "BHUTAN"].map((c) => (
+            <button key={c} type="button" disabled={disabled} className="rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-900 hover:bg-amber-200" onClick={() => { set("final_destination_text", c); set("country_id", c); }}>{c}</button>
+          ))}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Toggle({ label, value, options, onChange, disabled }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void; disabled?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex items-center gap-1.5">
+      <span className="font-medium">{label}</span>
+      <span className="inline-flex overflow-hidden rounded border border-input">
+        {options.map(([v, text]) => (
+          <button key={v} type="button" role="radio" aria-checked={v === value} disabled={disabled} onClick={() => onChange(v)} className={`px-3 py-1 ${v === value ? "bg-primary font-medium text-primary-foreground" : "bg-background hover:bg-muted"}`}>{text}</button>
+        ))}
+      </span>
+    </div>
+  );
+}

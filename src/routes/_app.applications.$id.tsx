@@ -1,8 +1,8 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, downloadDocument } from "@/lib/api";
-import { ApplicationForm } from "@/features/applications/application-form";
-import { applicationPayload, emptyApplication, type ApplicationForm as AppFormType } from "@/features/applications/schema";
+import { ApplicationForm, type FormTab } from "@/features/applications/application-form";
+import { savePayload, type ApplicationForm as AppFormType } from "@/features/applications/schema";
 import { StatusBadge } from "./_app.index";
 import { format } from "date-fns";
 import { CheckCircle2, Circle, Clock } from "lucide-react";
@@ -10,9 +10,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/auth-context";
+import { useFormatView } from "@/features/layout/format-view";
+import { NumbersPanel } from "@/features/applications/numbers-panel";
 import { ApplicationStepper } from "@/features/applications/application-stepper";
 
+const TABS: FormTab[] = ["invoice", "inr_invoice", "packing_list", "annexure", "vgm", "other"];
+
 export const Route = createFileRoute("/_app/applications/$id")({
+  validateSearch: (s: Record<string, unknown>): { sheet?: FormTab } => (TABS.includes(s.sheet as FormTab) ? { sheet: s.sheet as FormTab } : {}),
   component: AppDetail,
 });
 
@@ -21,7 +26,9 @@ function AppDetail() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { can, user } = useAuth();
-  const [focusStep, setFocusStep] = useState<number | undefined>();
+  const formatOnly = useFormatView();
+  const [tab, setTab] = useState<FormTab>(Route.useSearch().sheet ?? "invoice");
+  const [dirty, setDirty] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["app", id],
@@ -34,7 +41,6 @@ function AppDetail() {
   const { app, containers, items, stages, packing_lines, history, documents } = data;
 
   const initial: Partial<AppFormType> = {
-    ...emptyApplication(),
     ...(app as any),
     invoice_date: app.invoice_date ?? "",
     loading_charge: Number(app.loading_charge ?? 0),
@@ -42,23 +48,31 @@ function AppDetail() {
     bank_account: app.bank_account || app.meta?.bank_account || "",
     bank_swift: app.bank_swift || app.meta?.bank_swift || "",
     bank_ifsc: app.bank_ifsc || app.meta?.bank_ifsc || "",
-    containers: (containers ?? []).length ? containers : emptyApplication().containers,
-    items: (items ?? []).length ? items : emptyApplication().items,
+    containers: containers ?? [],
+    items: items ?? [],
     packing_lines: packing_lines ?? [],
     gst_bills: app.gst_bills ?? [],
   };
 
   async function save(form: AppFormType) {
     try {
-      await api(`/api/applications/${id}`, { method: "PATCH", json: applicationPayload(form, { version: app.version }) });
+      await api(`/api/applications/${id}`, { method: "PATCH", json: savePayload(form, { version: app.version }) });
       toast.success("Saved");
-      qc.invalidateQueries({ queryKey: ["app", id] });
+      void qc.invalidateQueries({ queryKey: ["app", id] });
     } catch (e: any) {
       toast.error(e.message ?? "Save failed");
+      return false;
     }
   }
 
+  /** Documents and status changes use the saved copy, so unsaved typing must be saved first. */
+  function needsSave() {
+    if (dirty) toast.error("Save your changes first.");
+    return dirty;
+  }
+
   async function action(path: string, body?: any, okMsg?: string) {
+    if (needsSave()) return;
     try {
       await api(`/api/applications/${id}${path}`, { method: "POST", json: body ?? {} });
       toast.success(okMsg || "Done");
@@ -70,14 +84,7 @@ function AppDetail() {
   }
 
   async function generate(type: string) {
-    if (type === "proforma" || type === "invoice" || type === "inr_invoice") {
-      const missing = (items ?? []).filter((it: any) => String(it.description || "").trim() && !String(it.image_url || "").trim());
-      if (missing.length) {
-        setFocusStep(3);
-        toast.error("Upload a product image on every PI / invoice line, then Save, then generate.");
-        return;
-      }
-    }
+    if (needsSave()) return;
     try {
       const doc = await api<any>(`/api/applications/${id}/documents/generate`, {
         method: "POST",
@@ -92,17 +99,18 @@ function AppDetail() {
       qc.invalidateQueries({ queryKey: ["billing"] });
     } catch (e: any) {
       toast.error(e.message ?? "PDF failed");
-      if (e.status === 422 || /product image/i.test(String(e.message || ""))) setFocusStep(3);
+      if (/seal photo/i.test(String(e.message || ""))) setTab("other");
     }
   }
 
   const status = String(app.status || "").toUpperCase();
   const canSubmit = can("applications.submit") && ["DRAFT", "CHANGES_REQUIRED"].includes(status);
   const canReview = can("applications.approve") && status === "UNDER_REVIEW";
-  const title = app.consignee_name || app.created_by_name || app.app_no;
+  const title = app.consignee_name || app.notify_name || app.created_by_name || app.app_no;
 
   return (
     <div className="space-y-4">
+      {!formatOnly && <>
       <article className="overflow-hidden rounded-[2px] border border-[#d9d9d9] bg-white">
         <header className="flex flex-wrap items-start justify-between gap-2 border-b border-[#ececec] bg-[#f7f7f7] px-4 py-2.5">
           <div>
@@ -130,8 +138,10 @@ function AppDetail() {
         <div className="p-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-xs text-muted-foreground">
-              {app.final_destination_text || "—"} · FY {app.financial_year || "—"} · PI {app.proforma_no || "—"} · EXP {app.invoice_no || "—"} · INR {app.inr_invoice_no || "—"} · Stage {app.current_stage}{app.payment_received ? " · Paid" : ""}
+              {app.final_destination_text || "—"} · FY {app.financial_year || "—"} · Load {app.load_no || "—"} · Stage {app.current_stage}{app.payment_received ? " · Paid" : ""}
+              {app.proforma_no && <> · Proforma {app.proforma_id ? <Link to="/proforma/$id" params={{ id: app.proforma_id }} className="text-primary underline">{app.proforma_no}</Link> : app.proforma_no}</>}
             </div>
+            <NumbersPanel app={app} needsSave={needsSave} />
           </div>
           <div className="flex flex-wrap gap-2">
             {canSubmit && <Button onClick={() => action(status === "CHANGES_REQUIRED" ? "/resubmit" : "/submit", {}, "Submitted")}>Submit</Button>}
@@ -144,7 +154,6 @@ function AppDetail() {
             )}
             {can("documents.generate") && (
               <>
-                <Button variant="outline" size="sm" onClick={() => generate("proforma")}>Proforma</Button>
                 <Button variant="outline" size="sm" onClick={() => generate("invoice")}>Commercial invoice</Button>
                 <Button variant="outline" size="sm" onClick={() => generate("inr_invoice")}>INR invoice</Button>
                 <Button variant="outline" size="sm" onClick={() => generate("packing_list")}>Packing list</Button>
@@ -160,10 +169,22 @@ function AppDetail() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
-        <div className="xl:col-span-3 space-y-4">
-          <ApplicationForm appNo={app.app_no} initialValues={initial} onSubmit={save} focusStep={focusStep} />
+      </>}
+      <ApplicationForm
+        key={id}
+        recordId={id}
+        appNo={app.app_no}
+        initialValues={initial}
+        revision={`${app.version}-${app.updated_at}`}
+        onSubmit={save}
+        onDirtyChange={setDirty}
+        readOnly={!can("applications.edit")}
+        tab={tab}
+        onTabChange={setTab}
+      />
 
+      {!formatOnly && <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
+        <div className="xl:col-span-3 space-y-4">
           <section className="gov-panel">
             <div className="gov-panel-header"><span>Documents</span></div>
             <ul className="divide-y text-sm">
@@ -210,7 +231,7 @@ function AppDetail() {
             })}
           </ol>
         </aside>
-      </div>
+      </div>}
     </div>
   );
 }

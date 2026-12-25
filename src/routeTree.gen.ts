@@ -27,10 +27,16 @@ import { Route as AppDocumentsTemplatesRouteImport } from './routes/_app.documen
 import { Route as AppMastersBanksRouteImport } from './routes/_app.masters.banks'
 import { Route as AppMastersCountriesRouteImport } from './routes/_app.masters.countries'
 import { Route as AppMastersCustomersRouteImport } from './routes/_app.masters.customers'
+import { Route as AppMastersLoadsRouteImport } from './routes/_app.masters.loads'
 import { Route as AppMastersPortsRouteImport } from './routes/_app.masters.ports'
 import { Route as AppMastersProductsRouteImport } from './routes/_app.masters.products'
+import { Route as AppMastersSampleNotesRouteImport } from './routes/_app.masters.sample-notes'
 import { Route as AppMastersShippingLinesRouteImport } from './routes/_app.masters.shipping-lines'
 import { Route as AppMastersSuppliersRouteImport } from './routes/_app.masters.suppliers'
+import { Route as AppMastersWayBillsRouteImport } from './routes/_app.masters.way-bills'
+import { Route as AppProformaIndexRouteImport } from './routes/_app.proforma.index'
+import { Route as AppProformaIdRouteImport } from './routes/_app.proforma.$id'
+import { Route as AppProformaNewRouteImport } from './routes/_app.proforma.new'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -121,6 +127,11 @@ const AppMastersCustomersRoute = AppMastersCustomersRouteImport.update({
   path: '/masters/customers',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMastersLoadsRoute = AppMastersLoadsRouteImport.update({
+  id: '/masters/loads',
+  path: '/masters/loads',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMastersPortsRoute = AppMastersPortsRouteImport.update({
   id: '/masters/ports',
   path: '/masters/ports',
@@ -131,6 +142,11 @@ const AppMastersProductsRoute = AppMastersProductsRouteImport.update({
   path: '/masters/products',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMastersSampleNotesRoute = AppMastersSampleNotesRouteImport.update({
+  id: '/masters/sample-notes',
+  path: '/masters/sample-notes',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMastersShippingLinesRoute = AppMastersShippingLinesRouteImport.update({
   id: '/masters/shipping-lines',
   path: '/masters/shipping-lines',
@@ -139,6 +155,26 @@ const AppMastersShippingLinesRoute = AppMastersShippingLinesRouteImport.update({
 const AppMastersSuppliersRoute = AppMastersSuppliersRouteImport.update({
   id: '/masters/suppliers',
   path: '/masters/suppliers',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMastersWayBillsRoute = AppMastersWayBillsRouteImport.update({
+  id: '/masters/way-bills',
+  path: '/masters/way-bills',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProformaIndexRoute = AppProformaIndexRouteImport.update({
+  id: '/proforma/',
+  path: '/proforma/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProformaIdRoute = AppProformaIdRouteImport.update({
+  id: '/proforma/$id',
+  path: '/proforma/$id',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProformaNewRoute = AppProformaNewRouteImport.update({
+  id: '/proforma/new',
+  path: '/proforma/new',
   getParentRoute: () => AppRoute,
 } as any)
 
@@ -158,12 +194,18 @@ export interface FileRoutesByFullPath {
   '/masters/banks': typeof AppMastersBanksRoute
   '/masters/countries': typeof AppMastersCountriesRoute
   '/masters/customers': typeof AppMastersCustomersRoute
+  '/masters/loads': typeof AppMastersLoadsRoute
   '/masters/ports': typeof AppMastersPortsRoute
   '/masters/products': typeof AppMastersProductsRoute
+  '/masters/sample-notes': typeof AppMastersSampleNotesRoute
   '/masters/shipping-lines': typeof AppMastersShippingLinesRoute
   '/masters/suppliers': typeof AppMastersSuppliersRoute
+  '/masters/way-bills': typeof AppMastersWayBillsRoute
+  '/proforma/$id': typeof AppProformaIdRoute
+  '/proforma/new': typeof AppProformaNewRoute
   '/applications/': typeof AppApplicationsIndexRoute
   '/documents/': typeof AppDocumentsIndexRoute
+  '/proforma/': typeof AppProformaIndexRoute
 }
 export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
@@ -181,12 +223,18 @@ export interface FileRoutesByTo {
   '/masters/banks': typeof AppMastersBanksRoute
   '/masters/countries': typeof AppMastersCountriesRoute
   '/masters/customers': typeof AppMastersCustomersRoute
+  '/masters/loads': typeof AppMastersLoadsRoute
   '/masters/ports': typeof AppMastersPortsRoute
   '/masters/products': typeof AppMastersProductsRoute
+  '/masters/sample-notes': typeof AppMastersSampleNotesRoute
   '/masters/shipping-lines': typeof AppMastersShippingLinesRoute
   '/masters/suppliers': typeof AppMastersSuppliersRoute
+  '/masters/way-bills': typeof AppMastersWayBillsRoute
+  '/proforma/$id': typeof AppProformaIdRoute
+  '/proforma/new': typeof AppProformaNewRoute
   '/applications': typeof AppApplicationsIndexRoute
   '/documents': typeof AppDocumentsIndexRoute
+  '/proforma': typeof AppProformaIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -206,12 +254,18 @@ export interface FileRoutesById {
   '/_app/masters/banks': typeof AppMastersBanksRoute
   '/_app/masters/countries': typeof AppMastersCountriesRoute
   '/_app/masters/customers': typeof AppMastersCustomersRoute
+  '/_app/masters/loads': typeof AppMastersLoadsRoute
   '/_app/masters/ports': typeof AppMastersPortsRoute
   '/_app/masters/products': typeof AppMastersProductsRoute
+  '/_app/masters/sample-notes': typeof AppMastersSampleNotesRoute
   '/_app/masters/shipping-lines': typeof AppMastersShippingLinesRoute
   '/_app/masters/suppliers': typeof AppMastersSuppliersRoute
+  '/_app/masters/way-bills': typeof AppMastersWayBillsRoute
+  '/_app/proforma/$id': typeof AppProformaIdRoute
+  '/_app/proforma/new': typeof AppProformaNewRoute
   '/_app/applications/': typeof AppApplicationsIndexRoute
   '/_app/documents/': typeof AppDocumentsIndexRoute
+  '/_app/proforma/': typeof AppProformaIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -231,12 +285,18 @@ export interface FileRouteTypes {
     | '/masters/banks'
     | '/masters/countries'
     | '/masters/customers'
+    | '/masters/loads'
     | '/masters/ports'
     | '/masters/products'
+    | '/masters/sample-notes'
     | '/masters/shipping-lines'
     | '/masters/suppliers'
+    | '/masters/way-bills'
+    | '/proforma/$id'
+    | '/proforma/new'
     | '/applications/'
     | '/documents/'
+    | '/proforma/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
@@ -254,12 +314,18 @@ export interface FileRouteTypes {
     | '/masters/banks'
     | '/masters/countries'
     | '/masters/customers'
+    | '/masters/loads'
     | '/masters/ports'
     | '/masters/products'
+    | '/masters/sample-notes'
     | '/masters/shipping-lines'
     | '/masters/suppliers'
+    | '/masters/way-bills'
+    | '/proforma/$id'
+    | '/proforma/new'
     | '/applications'
     | '/documents'
+    | '/proforma'
   id:
     | '__root__'
     | '/_app'
@@ -278,12 +344,18 @@ export interface FileRouteTypes {
     | '/_app/masters/banks'
     | '/_app/masters/countries'
     | '/_app/masters/customers'
+    | '/_app/masters/loads'
     | '/_app/masters/ports'
     | '/_app/masters/products'
+    | '/_app/masters/sample-notes'
     | '/_app/masters/shipping-lines'
     | '/_app/masters/suppliers'
+    | '/_app/masters/way-bills'
+    | '/_app/proforma/$id'
+    | '/_app/proforma/new'
     | '/_app/applications/'
     | '/_app/documents/'
+    | '/_app/proforma/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -419,6 +491,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMastersCustomersRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/masters/loads': {
+      id: '/_app/masters/loads'
+      path: '/masters/loads'
+      fullPath: '/masters/loads'
+      preLoaderRoute: typeof AppMastersLoadsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/masters/ports': {
       id: '/_app/masters/ports'
       path: '/masters/ports'
@@ -433,6 +512,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMastersProductsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/masters/sample-notes': {
+      id: '/_app/masters/sample-notes'
+      path: '/masters/sample-notes'
+      fullPath: '/masters/sample-notes'
+      preLoaderRoute: typeof AppMastersSampleNotesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/masters/shipping-lines': {
       id: '/_app/masters/shipping-lines'
       path: '/masters/shipping-lines'
@@ -445,6 +531,34 @@ declare module '@tanstack/react-router' {
       path: '/masters/suppliers'
       fullPath: '/masters/suppliers'
       preLoaderRoute: typeof AppMastersSuppliersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/masters/way-bills': {
+      id: '/_app/masters/way-bills'
+      path: '/masters/way-bills'
+      fullPath: '/masters/way-bills'
+      preLoaderRoute: typeof AppMastersWayBillsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/proforma/': {
+      id: '/_app/proforma/'
+      path: '/proforma'
+      fullPath: '/proforma/'
+      preLoaderRoute: typeof AppProformaIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/proforma/$id': {
+      id: '/_app/proforma/$id'
+      path: '/proforma/$id'
+      fullPath: '/proforma/$id'
+      preLoaderRoute: typeof AppProformaIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/proforma/new': {
+      id: '/_app/proforma/new'
+      path: '/proforma/new'
+      fullPath: '/proforma/new'
+      preLoaderRoute: typeof AppProformaNewRouteImport
       parentRoute: typeof AppRoute
     }
   }
@@ -465,12 +579,18 @@ interface AppRouteChildren {
   AppMastersBanksRoute: typeof AppMastersBanksRoute
   AppMastersCountriesRoute: typeof AppMastersCountriesRoute
   AppMastersCustomersRoute: typeof AppMastersCustomersRoute
+  AppMastersLoadsRoute: typeof AppMastersLoadsRoute
   AppMastersPortsRoute: typeof AppMastersPortsRoute
   AppMastersProductsRoute: typeof AppMastersProductsRoute
+  AppMastersSampleNotesRoute: typeof AppMastersSampleNotesRoute
   AppMastersShippingLinesRoute: typeof AppMastersShippingLinesRoute
   AppMastersSuppliersRoute: typeof AppMastersSuppliersRoute
+  AppMastersWayBillsRoute: typeof AppMastersWayBillsRoute
+  AppProformaIdRoute: typeof AppProformaIdRoute
+  AppProformaNewRoute: typeof AppProformaNewRoute
   AppApplicationsIndexRoute: typeof AppApplicationsIndexRoute
   AppDocumentsIndexRoute: typeof AppDocumentsIndexRoute
+  AppProformaIndexRoute: typeof AppProformaIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -488,12 +608,18 @@ const AppRouteChildren: AppRouteChildren = {
   AppMastersBanksRoute: AppMastersBanksRoute,
   AppMastersCountriesRoute: AppMastersCountriesRoute,
   AppMastersCustomersRoute: AppMastersCustomersRoute,
+  AppMastersLoadsRoute: AppMastersLoadsRoute,
   AppMastersPortsRoute: AppMastersPortsRoute,
   AppMastersProductsRoute: AppMastersProductsRoute,
+  AppMastersSampleNotesRoute: AppMastersSampleNotesRoute,
   AppMastersShippingLinesRoute: AppMastersShippingLinesRoute,
   AppMastersSuppliersRoute: AppMastersSuppliersRoute,
+  AppMastersWayBillsRoute: AppMastersWayBillsRoute,
+  AppProformaIdRoute: AppProformaIdRoute,
+  AppProformaNewRoute: AppProformaNewRoute,
   AppApplicationsIndexRoute: AppApplicationsIndexRoute,
   AppDocumentsIndexRoute: AppDocumentsIndexRoute,
+  AppProformaIndexRoute: AppProformaIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

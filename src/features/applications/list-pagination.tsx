@@ -10,12 +10,14 @@ export function ListPagination({
   total,
   onPage,
   onPageSize,
+  noun = "application",
 }: {
   page: number;
   pageSize: number;
   total: number;
   onPage: (page: number) => void;
   onPageSize: (size: number) => void;
+  noun?: string;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize) || 1);
   const [goto, setGoto] = useState(String(page));
@@ -60,7 +62,7 @@ export function ListPagination({
           />
         </label>
         <span className="text-[12px] text-muted-foreground">
-          {total} application{total === 1 ? "" : "s"}
+          {total} {noun}{total === 1 ? "" : "s"}
         </span>
       </div>
       <div className="flex items-center gap-1">

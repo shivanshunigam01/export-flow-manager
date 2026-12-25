@@ -1,92 +1,79 @@
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/features/auth/auth-context";
+import { useDollarRate } from "@/features/applications/form-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useState } from "react";
-import { toast } from "sonner";
 
-export const Route = createFileRoute("/_app/fx")({
-  component: FxPage,
-});
+export const Route = createFileRoute("/_app/fx")({ component: FxPage });
 
-function mondayOf(d = new Date()) {
-  const x = new Date(d);
-  const day = x.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  x.setDate(x.getDate() + diff);
-  return x.toISOString().slice(0, 10);
-}
+const day = (iso: string) => iso.split("-").reverse().join(".");
 
 function FxPage() {
   const { can } = useAuth();
   const qc = useQueryClient();
-  const { data } = useQuery({
-    queryKey: ["fx-rates"],
-    queryFn: () => api<{ items: any[]; latest?: any }>("/api/fx-rates"),
-  });
-  const [week, setWeek] = useState(mondayOf());
+  const { data, error } = useDollarRate();
+  const [date, setDate] = useState("");
   const [rate, setRate] = useState("");
   const [note, setNote] = useState("");
 
   if (!can("fx.manage") && !can("applications.view")) return <div className="p-8 text-sm">No access.</div>;
+  if (error) return <div className="p-8 text-sm text-destructive">The rates could not be loaded. {(error as Error).message}</div>;
+  if (!data) return <div className="p-8 text-sm">Loading…</div>;
+  const chosen = date || data.date;
 
-  async function save() {
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
     try {
-      await api("/api/fx-rates", { method: "POST", json: { week_start: week, usd_inr: Number(rate), note } });
-      toast.success("Weekly USD→INR rate saved — applies to all new PI / invoices");
+      await api("/api/fx-rates", { method: "POST", json: { rate_date: chosen, usd_inr: Number(rate), note } });
+      toast.success(`Rate for ${day(chosen)} saved`);
       setRate("");
-      qc.invalidateQueries({ queryKey: ["fx-rates"] });
-    } catch (e: any) {
-      toast.error(e.message);
+      setNote("");
+      void qc.invalidateQueries({ queryKey: ["fx-rates"] });
+    } catch (err: any) {
+      toast.error(err.message ?? "The rate could not be saved");
     }
   }
-
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-serif font-bold">Exchange rates</h1>
-        <p className="text-xs text-muted-foreground">Set the weekly USD → INR rate. Applications pick up the latest rate; INR invoice total must match FX × rate within ₹1.</p>
+        <h1 className="text-xl font-serif font-bold">Daily dollar rate</h1>
+        <p className="text-xs text-muted-foreground">Set the rate every day. New applications start with today's rate. Saved applications keep the rate they have.</p>
       </div>
-      {data?.latest && (
-        <div className="gov-panel p-4 text-sm">
-          Current rate: <b>1 USD = ₹ {data.latest.usd_inr}</b> (week of {data.latest.week_start})
-        </div>
-      )}
+      <div className={`gov-panel p-4 text-sm ${data.today ? "" : "border-amber-400 bg-amber-50"}`}>
+        {data.today ? <>Today, {day(data.date)}: <b className="tabular-nums">1 USD = ₹{data.today.usd_inr}</b></> : <>The rate for today, {day(data.date)}, is not set yet. An older rate is not used in its place.</>}
+      </div>
       {can("fx.manage") && (
-        <div className="gov-panel p-4 grid md:grid-cols-4 gap-3">
+        <form onSubmit={save} className="gov-panel grid gap-3 p-4 md:grid-cols-4">
           <div>
-            <Label className="gov-label">Week start</Label>
-            <Input className="mt-1" type="date" value={week} onChange={(e) => setWeek(e.target.value)} />
+            <Label htmlFor="fx-date" className="gov-label">Date</Label>
+            <Input id="fx-date" className="mt-1" type="date" max={data.date} value={chosen} onChange={(e) => setDate(e.target.value)} />
           </div>
           <div>
-            <Label className="gov-label">USD → INR</Label>
-            <Input className="mt-1" type="number" step="0.0001" value={rate} onChange={(e) => setRate(e.target.value)} />
+            <Label htmlFor="fx-rate" className="gov-label">1 USD in ₹</Label>
+            <Input id="fx-rate" autoFocus className="mt-1" type="number" step="0.0001" min="1" value={rate} onChange={(e) => setRate(e.target.value)} />
           </div>
           <div className="md:col-span-2">
-            <Label className="gov-label">Note</Label>
-            <Input className="mt-1" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Label htmlFor="fx-note" className="gov-label">Note</Label>
+            <Input id="fx-note" className="mt-1" value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <div className="md:col-span-4">
-            <Button onClick={save} disabled={!rate}>Save this week’s rate</Button>
+            <Button type="submit" disabled={!Number(rate)}>{data.items.some((r) => r.rate_date === chosen) ? "Change the rate" : "Save the rate"} for {day(chosen)}</Button>
           </div>
-        </div>
+        </form>
       )}
       <div className="gov-panel overflow-x-auto">
         <table className="gov-table">
-          <thead><tr><th>Week</th><th>USD→INR</th><th>Set by</th><th>Note</th></tr></thead>
+          <thead><tr><th>Date</th><th>1 USD in ₹</th><th>Set by</th><th>Note</th></tr></thead>
           <tbody>
-            {(data?.items ?? []).map((r: any) => (
-              <tr key={r.id}>
-                <td>{r.week_start}</td>
-                <td className="tabular-nums">{r.usd_inr}</td>
-                <td className="text-xs">{r.created_by_name || "—"}</td>
-                <td className="text-xs">{r.note || "—"}</td>
-              </tr>
+            {data.items.map((r) => (
+              <tr key={r.id}><td>{day(r.rate_date)}</td><td className="tabular-nums">{r.usd_inr}</td><td className="text-xs">{r.created_by_name || "—"}</td><td className="text-xs">{r.note || "—"}</td></tr>
             ))}
-            {!data?.items?.length && <tr><td colSpan={4} className="text-center py-8 text-muted-foreground">No rates yet</td></tr>}
+            {!data.items.length && <tr><td colSpan={4} className="py-8 text-center text-muted-foreground">No rates yet</td></tr>}
           </tbody>
         </table>
       </div>

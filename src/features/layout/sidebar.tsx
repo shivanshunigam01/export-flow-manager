@@ -3,9 +3,11 @@ import {
   LayoutDashboard, FileText, Users, Package, Globe2, Anchor, Ship,
   Building2, FileStack, BellRing, BarChart3, Settings, ShieldCheck,
   ClipboardList, FolderOpen, Factory, ScrollText, Wallet, Banknote,
+  FileCheck2, FilePlus2, StickyNote, Truck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/features/auth/auth-context";
+import { LoadsMenu } from "@/features/masters/loads-menu";
 import { BrandLogo } from "@/features/layout/brand-logo";
 
 const NAV: {
@@ -19,10 +21,14 @@ const NAV: {
     { to: "/applications", label: "All Applications", icon: ClipboardList, permission: "applications.view" },
     { to: "/applications/new", label: "New Application", icon: FileText, permission: "applications.create" },
   ]},
+  { section: "Proforma", items: [
+    { to: "/proforma", label: "All Proformas", icon: FileCheck2, permission: "applications.view" },
+    { to: "/proforma/new", label: "New Proforma", icon: FilePlus2, permission: "applications.create" },
+  ]},
   { section: "Documents", items: [
     { to: "/documents", label: "Document Library", icon: FolderOpen, permission: "documents.view" },
     { to: "/documents/templates", label: "Templates", icon: FileStack, permission: "documents.view" },
-    { to: "/billing", label: "Billing / Proforma", icon: Wallet, permission: "billing.view" },
+    { to: "/billing", label: "Billing", icon: Wallet, permission: "billing.view" },
   ]},
   { section: "Masters", items: [
     { to: "/masters/customers", label: "Customers", icon: Users, permission: "masters.view" },
@@ -32,10 +38,12 @@ const NAV: {
     { to: "/masters/ports", label: "Ports", icon: Anchor, permission: "masters.view" },
     { to: "/masters/shipping-lines", label: "Shipping Lines", icon: Ship, permission: "masters.view" },
     { to: "/masters/banks", label: "Banks", icon: Building2, permission: "masters.view" },
+    { to: "/masters/way-bills", label: "E-way Bills", icon: Truck, permission: "masters.view" },
+    { to: "/masters/sample-notes", label: "Sample Notes", icon: StickyNote, permission: "masters.view" },
   ]},
   { section: "Operations", items: [
     { to: "/reports", label: "Reports", icon: BarChart3, permission: "reports.view" },
-    { to: "/fx", label: "Exchange rates", icon: Banknote, permission: "fx.manage" },
+    { to: "/fx", label: "Daily dollar rate", icon: Banknote, permission: "fx.manage" },
     { to: "/notifications", label: "Notifications", icon: BellRing, permission: "notifications.view" },
   ]},
   { section: "System", items: [
@@ -80,7 +88,7 @@ export function SidebarNav({ mobile = false }: Readonly<{ mobile?: boolean }>) {
             <div className="gov-label px-2 mb-1">{sec.section}</div>
             <div className="space-y-0.5">
               {sec.items.map((it) => {
-                const active = it.to === "/" ? pathname === "/" : pathname.startsWith(it.to);
+                const active = it.to === "/" ? pathname === "/" : pathname.startsWith(it.to) && !(pathname !== it.to && sec.items.some((o) => o.to !== it.to && o.to.startsWith(it.to) && pathname.startsWith(o.to)));
                 const Icon = it.icon;
                 return (
                   <Link
@@ -98,6 +106,7 @@ export function SidebarNav({ mobile = false }: Readonly<{ mobile?: boolean }>) {
                   </Link>
                 );
               })}
+              {sec.section === "Applications" && can("masters.view") && <LoadsMenu />}
             </div>
           </div>
         ))}

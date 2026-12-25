@@ -9,14 +9,14 @@ export const Route = createFileRoute("/_app/masters/suppliers")({
       table="suppliers"
       fields={[
         { name: "name", label: "Supplier Name", required: true },
-        { name: "contact_person", label: "Contact" },
         { name: "gst_no", label: "GSTIN" },
-        { name: "phone", label: "Phone" },
+        { name: "invoice_no", label: "Invoice Number" },
+        { name: "invoice_date", label: "Date", type: "date" },
         { name: "address", label: "Address", type: "textarea" },
         { name: "factory_address", label: "Factory Address", type: "textarea" },
       ]}
-      displayColumns={["name", "gst_no", "contact_person", "phone"]}
-      columnLabels={{ name: "Name", gst_no: "GSTIN", contact_person: "Contact", phone: "Phone" }}
+      displayColumns={["name", "gst_no", "invoice_no", "invoice_date"]}
+      columnLabels={{ name: "Name", gst_no: "GSTIN", invoice_no: "Invoice Number", invoice_date: "Date" }}
     />
   ),
 });

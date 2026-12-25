@@ -1,18 +1,21 @@
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { Sidebar } from "@/features/layout/sidebar";
 import { TopBar } from "@/features/layout/topbar";
+import { useFormatView } from "@/features/layout/format-view";
 import { useAuth } from "@/features/auth/auth-context";
 import { useEffect } from "react";
 import mark from "@/assets/shreehari-mark.png";
 
 export const Route = createFileRoute("/_app")({
   ssr: false,
+  validateSearch: (s: Record<string, unknown>): { view?: "format" } => (s.view === "format" ? { view: "format" } : {}),
   component: AppLayout,
 });
 
 function AppLayout() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
+  const formatOnly = useFormatView();
 
   useEffect(() => {
     if (!loading && !user) navigate({ to: "/auth" });
@@ -32,6 +35,13 @@ function AppLayout() {
     );
   }
   if (!user) return null;
+  if (formatOnly) {
+    return (
+      <main className="min-h-screen bg-[#f6f4f1] px-4 pb-6 md:px-6 print:bg-white print:p-0">
+        <Outlet />
+      </main>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f6f4f1]">

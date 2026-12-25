@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api, downloadBilling } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -13,23 +13,12 @@ export const Route = createFileRoute("/_app/billing")({
 
 function BillingPage() {
   const { can } = useAuth();
-  const qc = useQueryClient();
   const [busyId, setBusyId] = useState<string | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: ["billing"],
     queryFn: () => api<any[]>("/api/billing"),
     enabled: can("billing.view"),
   });
-
-  async function create() {
-    try {
-      await api("/api/billing", { method: "POST", json: { document_type: "proforma", status: "DRAFT", currency: "USD" } });
-      toast.success("Proforma record created");
-      qc.invalidateQueries({ queryKey: ["billing"] });
-    } catch (e: any) {
-      toast.error(e.message);
-    }
-  }
 
   async function download(row: any) {
     setBusyId(row.id);
@@ -48,10 +37,9 @@ function BillingPage() {
     <div className="space-y-4">
       <div className="flex justify-between">
         <div>
-          <h1 className="text-xl font-serif font-bold">Billing / Proforma</h1>
-          <p className="text-xs text-muted-foreground">Download the official PI or invoice PDF for each bill. Generate from the application if a file is not ready yet.</p>
+          <h1 className="text-xl font-serif font-bold">Billing</h1>
+          <p className="text-xs text-muted-foreground">Invoices issued from applications. Proformas have their own page in the side panel.</p>
         </div>
-        {can("billing.create") && <Button onClick={create}>New record</Button>}
       </div>
       <div className="gov-panel overflow-x-auto">
         <table className="gov-table">

@@ -3,17 +3,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { useAuth } from "@/features/auth/auth-context";
 import { ApplicationCard } from "@/features/applications/application-card";
 import { ListPagination } from "@/features/applications/list-pagination";
 
 export const Route = createFileRoute("/_app/applications/")({
+  validateSearch: (s: Record<string, unknown>): { load?: string } => (s.load ? { load: String(s.load) } : {}),
   component: ApplicationsList,
 });
 
 function ApplicationsList() {
+  const { load } = Route.useSearch();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [view, setView] = useState<"all" | "mine" | "pending" | "drafts">("all");
@@ -23,7 +25,10 @@ function ApplicationsList() {
   const qc = useQueryClient();
   const { can } = useAuth();
 
+  useEffect(() => setPage(1), [load]);
+
   const params = new URLSearchParams({ page: String(page), limit: String(pageSize) });
+  if (load) params.set("load", load);
   if (q) params.set("search", q);
   if (status) params.set("status", status);
   if (view === "mine") params.set("mine", "1");
@@ -31,7 +36,7 @@ function ApplicationsList() {
   if (view === "drafts") params.set("drafts", "1");
 
   const { data, isLoading } = useQuery({
-    queryKey: ["applications-list", q, status, view, page, pageSize],
+    queryKey: ["applications-list", load, q, status, view, page, pageSize],
     queryFn: () => api<{ items: any[]; total: number; page: number }>(`/api/applications?${params.toString()}`),
   });
 
@@ -61,7 +66,10 @@ function ApplicationsList() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[#d9d9d9] bg-white px-3 py-2">
-        <span className="text-sm font-medium">Applications ({total})</span>
+        <span className="text-sm font-medium">
+          Applications ({total})
+          {load && <button type="button" className="ml-2 rounded bg-primary/10 px-2 py-0.5 text-xs" onClick={() => navigate({ to: "/applications" })}>Load {load} · show all</button>}
+        </span>
         <div className="flex gap-2">
           <select className="h-8 text-xs border rounded-[2px] px-2 bg-white" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             <option value="">All statuses</option>

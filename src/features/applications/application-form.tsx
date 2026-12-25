@@ -1,509 +1,443 @@
-import { useForm, useFieldArray } from "react-hook-form";
-import { emptyApplication, FORM_STEPS, type ApplicationForm } from "./schema";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
-import { Plus, Trash2, Save, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { api, apiUpload, fileUrl } from "@/lib/api";
+import { ExternalLink, FileSpreadsheet, FileText, Plus, Save } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/features/auth/auth-context";
+import { api, fetchPreview } from "@/lib/api";
+import { applicationPayload, emptyRow, formValues, FROM_SETTINGS, joinList, piecesPer, splitList, type ApplicationForm } from "./schema";
+import { DollarRate, LoadNumber, ProformaOptions, useDollarRate } from "./form-options";
+import { supplierNames, toggleSupplier } from "./parties";
+import { OPTIONAL_LISTS, SheetEditor, type ListName, type PickOption, type SheetKind, type Totals } from "./sheet-editor";
+import { ColourGuide } from "./field-source";
+import { useFormatView } from "@/features/layout/format-view";
+import { OtherDetails } from "./other-details";
+
+const PARTIES: { list: ListName; label: string }[] = [{ list: "other_consignees", label: "Consignee" }, { list: "other_notify", label: "Notify party" }];
+const PROFORMA_SHEET = { key: "proforma" as const, label: "Proforma", add: [{ list: "items" as const, label: "Product" }, { list: "containers" as const, label: "Container" }] };
+const SHEETS: { key: SheetKind; label: string; add: { list: ListName; label: string }[] }[] = [
+  { key: "invoice", label: "USD Invoice", add: [{ list: "items", label: "Product" }, { list: "containers", label: "Container" }, ...PARTIES] },
+  { key: "inr_invoice", label: "INR Invoice", add: [{ list: "items", label: "Product" }, { list: "containers", label: "Container" }, ...PARTIES] },
+  { key: "packing_list", label: "Packing List", add: [{ list: "items", label: "Product" }, { list: "packing_lines", label: "Weight row" }, ...PARTIES] },
+  { key: "annexure", label: "Annexure", add: [{ list: "gst_bills", label: "Bill" }, { list: "containers", label: "Container" }] },
+  { key: "vgm", label: "VGM", add: [{ list: "containers", label: "Container" }] },
+];
+export type FormTab = SheetKind | "other";
+
+const fixed = (...values: string[]): PickOption[] => values.map((value) => ({ value, label: value }));
+const FIXED: Record<string, PickOption[]> = {
+  unit: fixed("SET", "PCS"),
+  export_terms: fixed("CIF", "FOB", "CFR", "CNF", "EXW"),
+  currency: fixed("USD", "EUR", "GBP", "AED", "INR"),
+  container_quantity: fixed("1x40 FT", "1x20 FT", "1x40 HC"),
+  container_size: fixed("40 FT", "20 FT", "40 HC"),
+  pi_note: fixed("1ST CONTAINER", "2ND CONTAINER", "3RD CONTAINER", "4TH CONTAINER", "5TH CONTAINER"),
+  container_type: fixed("NORMAL", "REEFER", "HAZARDOUS", "OTHERS"),
+};
+
+/** Numbers the system gives out. Only an admin may change them. */
+const ADMIN_FIELDS = ["invoice_no", "inr_invoice_no", "inr_invoice_date"];
+const RUPEE_COUNTRIES = fixed("NEPAL", "BHUTAN");
 
 interface Props {
+  /** Shows the proforma sheet on its own instead of the application's papers. */
+  proforma?: boolean;
   initialValues?: Partial<ApplicationForm>;
   appNo?: string;
-  onSubmit: (data: ApplicationForm) => Promise<void> | void;
+  /** The saved record, so its sheet can be opened in a tab of its own. */
+  recordId?: string;
+  /** Changes whenever the saved record changes, so the sheet can pick up numbers issued by the server. */
+  revision?: string | number;
+  /** Returns false when saving failed, and the id of a record that was just made. */
+  onSubmit: (data: ApplicationForm) => Promise<string | boolean | void>;
+  onDirtyChange?: (dirty: boolean) => void;
   submitting?: boolean;
-  saveLabel?: string;
-  focusStep?: number;
+  readOnly?: boolean;
+  tab?: FormTab;
+  onTabChange?: (tab: FormTab) => void;
 }
 
-export function ApplicationForm({ initialValues, appNo, onSubmit, submitting, saveLabel, focusStep }: Props) {
-  const [step, setStep] = useState(0);
-  const form = useForm<ApplicationForm>({
-    defaultValues: { ...emptyApplication(), ...initialValues } as ApplicationForm,
-  });
-  const { register, control, handleSubmit, watch, setValue, reset } = form;
-  const items = useFieldArray({ control, name: "items" });
-  const containers = useFieldArray({ control, name: "containers" });
-  const packing = useFieldArray({ control, name: "packing_lines" });
-  const bills = useFieldArray({ control, name: "gst_bills" });
-  const others = useFieldArray({ control, name: "other_consignees" });
+export function ApplicationForm({ proforma, initialValues, appNo, recordId, revision, onSubmit, onDirtyChange, submitting, readOnly, tab: givenTab, onTabChange }: Props) {
+  const formatOnly = useFormatView();
+  const [ownTab, setOwnTab] = useState<FormTab>("invoice");
+  const tab = proforma ? "proforma" : (givenTab ?? ownTab);
+  const setTab = onTabChange ?? setOwnTab;
+  const [totals, setTotals] = useState<Totals | null>(null);
+  const [busy, setBusy] = useState("");
+  const { can, user } = useAuth();
+  const admin = user?.role === "admin" || user?.role === "super_admin";
+  const locked = useCallback((path: string) => !admin && ADMIN_FIELDS.includes(path), [admin]);
+  const form = useForm<ApplicationForm>({ defaultValues: formValues(initialValues) });
+  const { setValue, getValues, reset, handleSubmit, formState } = form;
+  const dirty = formState.isDirty;
 
   useEffect(() => {
-    if (initialValues) reset({ ...emptyApplication(), ...initialValues } as ApplicationForm);
-  }, [appNo]); // eslint-disable-line
-
-  useEffect(() => {
-    if (typeof focusStep === "number") setStep(focusStep);
-  }, [focusStep]);
-
-  const watched = watch();
-
-  const { data: customers } = useQuery({ queryKey: ["master", "customers"], queryFn: () => api<any[]>("/api/masters/customers") });
-  const { data: products } = useQuery({ queryKey: ["master", "products"], queryFn: () => api<any[]>("/api/masters/products") });
-  const { data: countries } = useQuery({ queryKey: ["master", "countries"], queryFn: () => api<any[]>("/api/masters/countries") });
-  const { data: ports } = useQuery({ queryKey: ["master", "ports"], queryFn: () => api<any[]>("/api/masters/ports") });
-  const { data: banks } = useQuery({ queryKey: ["master", "banks"], queryFn: () => api<any[]>("/api/masters/banks") });
-  const { data: suppliers } = useQuery({ queryKey: ["master", "suppliers"], queryFn: () => api<any[]>("/api/masters/suppliers") });
-  const { data: lines } = useQuery({ queryKey: ["master", "shipping_lines"], queryFn: () => api<any[]>("/api/masters/shipping_lines") });
-  const { data: fx } = useQuery({ queryKey: ["fx-rates"], queryFn: () => api<{ latest?: { usd_inr: number } }>("/api/fx-rates") });
-
-  useEffect(() => {
-    if (!watched.exchange_rate && fx?.latest?.usd_inr) setValue("exchange_rate", fx.latest.usd_inr);
-  }, [fx?.latest?.usd_inr]); // eslint-disable-line
-
-  const nepal = String(watched.final_destination_text || watched.country_id || "").toLowerCase().includes("nepal")
-    || String(watched.final_destination_text || "").toLowerCase().includes("bhutan");
-  const goods = (watched.items ?? []).reduce((s, it) => s + (Number(it.amount) || 0), 0);
-  const extras = Number(watched.loading_charge || 0) + (nepal ? Number(watched.price_increase || 0) + Number(watched.freight || 0) : 0);
-  const totalAmount = goods + extras;
-  const rate = Number(watched.exchange_rate) || 0;
-  const inrPreview = rate ? Number((totalAmount * rate).toFixed(2)) : 0;
-  const totalNet = (watched.items ?? []).reduce((s, it) => s + (Number(it.net_weight) || 0), 0);
-  const totalGross = (watched.items ?? []).reduce((s, it) => s + (Number(it.gross_weight) || 0), 0);
-  const totalPkgs = (watched.items ?? []).reduce((s, it) => s + (Number(it.packages) || 0), 0);
-
-  function pickCustomer(id: string) {
-    const c = (customers ?? []).find((x) => x.id === id);
-    if (!c) return;
-    setValue("customer_id", id);
-    setValue("consignee_name", c.name || "");
-    setValue("consignee_address", c.address || "");
-    setValue("consignee_phone", c.phone || "");
-    setValue("consignee_email", c.email || "");
-    setValue("consignee_tax_id", c.tax_id || "");
-    if (c.country) {
-      setValue("final_destination_text", c.country);
-      setValue("country_id", c.country);
+    if (revision != null && !getValuesDirty()) reset(formValues(initialValues));
+    function getValuesDirty() {
+      return form.formState.isDirty;
     }
+  }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => onDirtyChange?.(dirty), [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  /** Fills in starting values. They do not count as unsaved changes. */
+  const prefill = useCallback(
+    (next: Partial<ApplicationForm>) => {
+      if (!form.formState.isDirty) reset({ ...getValues(), ...next });
+      else for (const [k, v] of Object.entries(next)) setValue(k as any, v as any);
+    },
+    [form, getValues, reset, setValue],
+  );
+
+  const { data: customers } = useMaster("customers");
+  const { data: products } = useMaster("products");
+  const { data: countries } = useMaster("countries");
+  const { data: ports } = useMaster("ports");
+  const { data: suppliers } = useMaster("suppliers");
+  const { data: banks } = useMaster("banks");
+  const { data: notes } = useMaster("sample_notes");
+  const today = useDollarRate().data?.today?.usd_inr;
+
+  // Only today's rate is filled in. When none is set for today, the rate stays empty.
+  useEffect(() => {
+    if (!appNo && !getValues("exchange_rate") && today) prefill({ exchange_rate: today });
+  }, [appNo, today, getValues, prefill]);
+
+  // A new application starts with the company details from Settings. A saved one keeps its own.
+  const { data: company } = useQuery({ queryKey: ["settings"], queryFn: () => api<Record<string, string>>("/api/settings"), enabled: !appNo });
+  const filled = useRef<Record<string, string>>({});
+  useEffect(() => {
+    if (!company || appNo) return;
+    const next: Record<string, string> = {};
+    for (const [field, key] of Object.entries(FROM_SETTINGS) as [keyof typeof FROM_SETTINGS, string][]) {
+      const now = getValues(field);
+      if (now && now !== filled.current[field]) continue; // typed by the user
+      filled.current[field] = company[key] ?? "";
+      next[field] = filled.current[field];
+    }
+    prefill(next as Partial<ApplicationForm>);
+  }, [company, appNo, getValues, prefill]);
+
+  const set = useCallback((path: string, value: unknown) => setValue(path as any, value as any, { shouldDirty: true }), [setValue]);
+
+  // With a single bank in the master there is nothing to choose, so a new application starts with it.
+  useEffect(() => {
+    if (!appNo && banks?.length === 1 && !getValues("bank_name") && !getValues("bank_account")) prefill(bankFields(banks[0]));
+  }, [appNo, banks, getValues, prefill]);
+
+  const options = useCallback(
+    (pick: string): PickOption[] => {
+      const named = (rows: any[] | undefined, hint: (r: any) => string) => (rows ?? []).filter((r) => r.name).map((r) => ({ id: r.id, value: r.name, label: r.name, hint: hint(r) }));
+      const india = (p: any) => !p.country || /^(in|ind|india)$/i.test(String(p.country).trim());
+      switch (pick) {
+        case "consignee":
+          return [{ value: "TO ORDER", label: "TO ORDER" }, ...named(customers, (c) => c.country || "")];
+        case "notify":
+          return named(customers, (c) => c.country || "");
+        case "product":
+        case "packing_product":
+          return named(products, (p) => [p.hsn_code && `HSN ${p.hsn_code}`, p.default_rate && `rate ${p.default_rate}`].filter(Boolean).join(" · "));
+        case "supplier": {
+          const now = supplierNames(getValues("supplier_name"));
+          return named(suppliers, (s) => s.gst_no || "").map((o) => ({ ...o, chosen: now.includes(o.value) }));
+        }
+        case "bill_supplier":
+          return named(suppliers, (s) => s.gst_no || "");
+        case "other_consignees":
+        case "other_notify":
+          return named(customers, (c) => c.country || "");
+        case "hsn":
+        case "header": {
+          const field = pick === "hsn" ? "hsn_codes" : "products_desc";
+          const known = (products ?? []).map((p) => (pick === "hsn" ? p.hsn_code : p.product_header));
+          const now = splitList(getValues(field));
+          return splitList(joinList(getValues(field), ...known, pick === "header" ? "CERAMIC SANITARY WARE" : "")).map((value) => ({ value, label: value, chosen: now.includes(value) }));
+        }
+        case "invoice_note":
+        case "packing_note": {
+          const now = getValues(pick).split("\n");
+          return (notes ?? []).filter((n) => n.name && n.used_on !== (pick === "invoice_note" ? "Packing list" : "Invoice")).map((n) => ({ id: n.id, value: n.name, label: n.name, chosen: String(n.name).split("\n").every((l) => now.includes(l)) }));
+        }
+        case "bank":
+          return (banks ?? []).filter((b) => b.bank_name).map((b) => ({ id: b.id, value: b.bank_name, label: b.bank_name, hint: b.account_no ? `A/C ending ${String(b.account_no).slice(-4)}` : "" }));
+        case "country":
+          if (proforma && getValues("invoice_currency") === "INR") return RUPEE_COUNTRIES;
+          return named(countries, (c) => c.code || "");
+        case "port_loading":
+          return named(ports?.filter(india), (p) => p.country || "");
+        case "port_discharge":
+          return named(ports?.filter((p) => !p.country || !india(p)), (p) => p.country || "");
+        default:
+          return FIXED[pick] ?? [];
+      }
+    },
+    [customers, products, suppliers, countries, ports, banks, notes, proforma, getValues],
+  );
+
+  const onPick = useCallback(
+    (pick: string, path: string, option: PickOption): string | void => {
+      if (pick === "hsn" || pick === "header" || pick === "invoice_note" || pick === "packing_note") {
+        // These hold several choices. Choosing one again takes it out.
+        const note = pick.endsWith("_note");
+        const typed = String(getValues(path as any) ?? "");
+        const now = note ? typed.split("\n").filter((l) => l.trim()) : splitList(typed);
+        const lines = note ? option.value.split("\n") : [option.value];
+        const next = (option.chosen ? now.filter((v) => !lines.includes(v)) : [...now, ...lines]).join(note ? "\n" : ", ");
+        set(path, next);
+        return next;
+      }
+      if (pick === "supplier") return toggleSupplier(form, option.value, !option.chosen, suppliers);
+      set(path, option.value);
+      const byId = (rows?: any[]) => rows?.find((r) => r.id === option.id);
+      const row = path.replace(/\.[^.]+$/, "");
+      if (pick === "consignee") {
+        const c = option.id ? byId(customers) : null;
+        set("customer_id", c?.id ?? "");
+        set("consignee_address", c?.address || "");
+        set("consignee_phone", c?.phone || "");
+        set("consignee_email", c?.email || "");
+        set("consignee_tax_id", c?.tax_id || "");
+        if (c?.country) {
+          set("country_id", c.country);
+          set("final_destination_text", c.country);
+        }
+      } else if (pick === "notify") {
+        const c = byId(customers);
+        set("notify_address", c?.address || "");
+        set("notify_phone", c?.phone || "");
+        if (c?.country && !getValues("final_destination_text")) {
+          set("country_id", c.country);
+          set("final_destination_text", c.country);
+        }
+      } else if (pick === "other_consignees" || pick === "other_notify") {
+        const c = byId(customers);
+        set(`${row}.customer_id`, c?.id ?? "");
+        set(`${row}.address`, c?.address || "");
+        set(`${row}.phone`, c?.phone || "");
+      } else if (pick === "product") {
+        const p = byId(products);
+        if (!p) return;
+        set(`${row}.product_id`, p.id);
+        set(`${row}.hsn_code`, p.hsn_code || "");
+        set(`${row}.dimensions`, p.dimensions || "");
+        set(`${row}.brand_name`, p.brand_name || "");
+        set(`${row}.image_url`, p.image_url || "");
+        if (p.default_rate != null) {
+          // The master keeps dollar rates. A rupee proforma converts them with the rate on the form.
+          const rupees = proforma && getValues("invoice_currency") === "INR";
+          const ex = Number(getValues("exchange_rate")) || 0;
+          set(`${row}.usd_rate`, rupees ? p.default_rate : null);
+          set(`${row}.rate`, rupees ? (ex ? Math.round(p.default_rate * ex * 100) / 100 : null) : p.default_rate);
+        }
+        if (p.unit) {
+          set(`${row}.unit`, p.unit);
+          set(`${row}.pcs_per_unit`, piecesPer(p.unit));
+        }
+        if (p.hsn_code) set("hsn_codes", joinList(getValues("hsn_codes"), p.hsn_code));
+        if (p.product_header) set("products_desc", joinList(getValues("products_desc"), p.product_header));
+        else if (!getValues("products_desc")) set("products_desc", "CERAMIC SANITARY WARE");
+      } else if (pick === "unit") {
+        set(`${row}.pcs_per_unit`, piecesPer(option.value));
+      } else if (pick === "bill_supplier") {
+        const s = byId(suppliers);
+        set(`${row}.gst_no`, s?.gst_no || "");
+        set(`${row}.supplier_id`, s?.id ?? "");
+        if (s?.invoice_no) set(`${row}.bill_no`, s.invoice_no);
+        if (s?.invoice_date) set(`${row}.bill_date`, s.invoice_date);
+      } else if (pick === "bank") {
+        for (const [k, v] of Object.entries(bankFields(byId(banks)))) set(k, v);
+      } else if (pick === "country") {
+        set("country_id", option.value);
+      } else if (pick === "port_loading" && path === "port_loading_text") {
+        set("port_loading_address", byId(ports)?.address || "");
+      } else if (pick === "port_discharge") {
+        set("port_discharge_address", byId(ports)?.address || "");
+      } else if (pick === "container_quantity") {
+        const size = option.value.split(/x/i)[1];
+        if (size) set(`${row}.size`, size);
+      }
+    },
+    [customers, products, suppliers, ports, banks, proforma, set, getValues],
+  );
+
+  const add = useCallback((list: ListName) => set(list, [...((getValues(list) as any[]) ?? []), emptyRow[list]()]), [getValues, set]);
+  const remove = useCallback(
+    (list: ListName, index: number) => {
+      const next = ((getValues(list) as any[]) ?? []).filter((_, i) => i !== index);
+      set(list, next.length || OPTIONAL_LISTS.includes(list) ? next : [emptyRow[list]()]);
+    },
+    [getValues, set],
+  );
+
+  async function save(data: ApplicationForm) {
+    // Destination may be typed as "LUSAKA, ZAMBIA". Country access and rules need the country itself.
+    const words = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+    const typed = data.final_destination_text.trim();
+    const country = (countries ?? []).find((c) => c.name && words(typed).includes(words(String(c.name))))?.name;
+    const next = { ...data, country_id: country ?? (countries ? "" : data.country_id) };
+    const result = await onSubmit(next);
+    if (result !== false) reset(next);
+    return result;
   }
 
-  function pickSupplier(id: string) {
-    const s = (suppliers ?? []).find((x) => x.id === id);
-    if (!s) return;
-    setValue("supplier_id", id);
-    setValue("supplier_name", s.name || "");
-    setValue("supplier_address", s.address || "");
-    setValue("supplier_gst", s.gst_no || "");
-    setValue("factory_address", s.factory_address || s.address || "");
+  /** Opens this sheet without the side panel and header. What is typed here is saved first, so both tabs show the same. */
+  async function openFormat() {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const blocked = () => toast.error("The browser blocked the new tab. Allow pop-ups for this site, then click again.");
+    const base = proforma ? "/proforma" : "/applications";
+    const address = (id: string) => `${base}/${id}?view=format${proforma ? "" : `&sheet=${tab}`}`;
+    if (!form.formState.isDirty) {
+      const start = new URLSearchParams(window.location.search);
+      start.set("view", "format");
+      if (!window.open(recordId ? address(recordId) : `${base}/new?${start}`, "_blank")) blocked();
+      return;
+    }
+    const view = window.open("", "_blank"); // Before waiting, otherwise it is blocked as a pop-up.
+    let result: string | boolean | void = false;
+    await handleSubmit(async (data) => {
+      result = await save(data);
+    })();
+    const id = recordId ?? (typeof result === "string" ? result : "");
+    if ((result as unknown) === false || !id) view?.close();
+    else if (view) view.location.href = address(id);
+    else blocked();
   }
 
-  function pickBank(id: string) {
-    const b = (banks ?? []).find((x) => x.id === id);
-    if (!b) return;
-    setValue("bank_name", b.bank_name || "");
-    setValue("bank_account", b.account_no || "");
-    setValue("bank_swift", b.swift_code || "");
-    setValue("bank_ifsc", b.ifsc_code || "");
-    setValue("bank_branch", b.branch || "");
-  }
-
-  function pickProduct(i: number, id: string) {
-    const p = (products ?? []).find((x) => x.id === id);
-    if (!p) return;
-    setValue(`items.${i}.product_id`, id);
-    setValue(`items.${i}.description`, p.name || "");
-    setValue(`items.${i}.hsn_code`, p.hsn_code || "");
-    setValue(`items.${i}.unit`, p.unit || "PCS");
-    setValue(`items.${i}.rate`, p.default_rate ?? null);
-    setValue(`items.${i}.dimensions`, p.dimensions || "");
-    setValue(`items.${i}.image_url`, p.image_url || "");
-    setValue(`items.${i}.brand_name`, p.brand_name || "");
-    if (p.hsn_code) setValue("hsn_codes", p.hsn_code);
-    if (p.name && !watched.products_desc) setValue("products_desc", "CERAMIC SANITARY WARE");
-  }
-
-  async function uploadLineImage(i: number, file: File) {
+  async function open(type: SheetKind | "xlsx" | "proforma_xlsx") {
+    const excel = type.endsWith("xlsx");
+    // The window has to be opened before waiting, otherwise the browser treats it as a pop-up.
+    const view = excel ? null : window.open("", "_blank");
+    setBusy(excel ? "xlsx" : "pdf");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("folder", "products");
-      const stored = await apiUpload<{ url: string }>("/api/uploads/image", fd);
-      setValue(`items.${i}.image_url`, stored.url);
-      toast.success("Product image uploaded — Save the application before generating the PI.");
+      const url = URL.createObjectURL(await fetchPreview(type, applicationPayload(getValues())));
+      if (view) view.location.href = url;
+      else {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = excel ? `${((proforma ? getValues("proforma_no") : getValues("invoice_no")) || appNo || "Export application").replace(/[\\/:*?"<>|]/g, "-")}.xlsx` : `${type}.pdf`;
+        a.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e: any) {
-      toast.error(e.message ?? "Image upload failed");
+      view?.close();
+      toast.error(e.message ?? "The file could not be created");
+    } finally {
+      setBusy("");
     }
   }
 
-  async function uploadSeal(i: number, field: "line_seal_photo_url" | "electronic_seal_photo_url", file: File) {
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("folder", "seals");
-    const stored = await apiUpload<{ url: string }>("/api/uploads/image", fd);
-    setValue(`containers.${i}.${field}`, stored.url);
-  }
+  const sheet = proforma ? PROFORMA_SHEET : SHEETS.find((s) => s.key === tab);
+  const currency = form.watch("invoice_currency") || "USD";
+  const number = (n: number, digits = 2) => n.toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <div className="sticky top-[96px] z-30 -mx-4 md:-mx-6 px-4 md:px-6 py-2 bg-background/95 backdrop-blur border-b flex items-center justify-between gap-2">
-        <div className="text-sm">
-          <span className="gov-label">App No</span>
-          <span className="ml-2 font-mono font-semibold text-primary">{appNo ?? "— will be assigned —"}</span>
-        </div>
-        <Button type="submit" size="sm" disabled={submitting}>
-          <Save className="h-4 w-4 mr-1" /> {submitting ? "Saving…" : saveLabel || "Save Draft"}
-        </Button>
-      </div>
-
-      <div className="flex gap-1 overflow-x-auto pb-1">
-        {FORM_STEPS.map((s, i) => (
-          <button
-            key={s.key}
-            type="button"
-            onClick={() => setStep(i)}
-            className={`text-[11px] px-2 py-1 rounded border shrink-0 ${i === step ? "bg-primary text-primary-foreground border-primary" : "bg-background"}`}
-          >
-            {i + 1}. {s.label}
-          </button>
-        ))}
-      </div>
-
-      {step === 0 && (
-        <Section title="Application Information">
-          <Grid cols={2}>
-            <Field label="Exporter Name" {...register("exporter_name")} />
-            <SelectField label="Destination country" value={watched.country_id} onChange={(v) => { setValue("country_id", v); setValue("final_destination_text", v); }} options={(countries ?? []).map((c) => ({ value: c.name, label: `${c.name} (${c.code || ""})` }))} />
-            <Field label="IEC No" {...register("iec_no")} />
-            <Field label="GST No" {...register("gst_no")} />
-            <Field label="BIN No" {...register("bin_no")} />
-            <Field label="AEO No" {...register("aeo_no")} />
-            <Field label="State of Origin" {...register("state_of_origin")} />
-            <Field label="LUT No" {...register("lut_no")} />
-          </Grid>
-          <TextField label="Exporter Address" {...register("exporter_address")} />
-        </Section>
-      )}
-
-      {step === 1 && (
-        <Section title="Customer / Consignee">
-          <SelectField label="Select from Customers master" value={watched.customer_id} onChange={pickCustomer} options={(customers ?? []).map((c) => ({ value: c.id, label: c.name }))} />
-          <Grid cols={2}>
-            <Field label="Consignee Name" {...register("consignee_name")} />
-            <Field label="Phone" {...register("consignee_phone")} />
-            <Field label="Email" {...register("consignee_email")} />
-            <Field label="Tax ID" {...register("consignee_tax_id")} />
-          </Grid>
-          <TextField label="Consignee Address" rows={3} {...register("consignee_address")} />
-          <Grid cols={2}>
-            <Field label="Notify name" {...register("notify_name")} />
-            <Field label="Notify phone" {...register("notify_phone")} />
-          </Grid>
-          <TextField label="Notify address" rows={2} {...register("notify_address")} />
-          <TextField label="Notify (combined / extra)" rows={2} {...register("notify_party")} />
-          <div className="flex justify-between items-center">
-            <p className="text-xs font-medium">Other consignees</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => others.append({ name: "", address: "", phone: "" })}><Plus className="h-3 w-3 mr-1" /> Add</Button>
-          </div>
-          {others.fields.map((f, i) => (
-            <Grid cols={2} key={f.id}>
-              <Field label="Name" {...register(`other_consignees.${i}.name`)} />
-              <Field label="Phone" {...register(`other_consignees.${i}.phone`)} />
-              <div className="md:col-span-2"><TextField label="Address" {...register(`other_consignees.${i}.address`)} /></div>
-            </Grid>
-          ))}
-        </Section>
-      )}
-
-      {step === 2 && (
-        <Section title="Supplier / Manufacturer">
-          <SelectField label="Select from Suppliers master" value={watched.supplier_id} onChange={pickSupplier} options={(suppliers ?? []).map((s) => ({ value: s.id, label: s.name }))} />
-          <Grid cols={2}>
-            <Field label="Supplier Name" {...register("supplier_name")} />
-            <Field label="Supplier GST" {...register("supplier_gst")} />
-          </Grid>
-          <TextField label="Supplier Address" {...register("supplier_address")} />
-          <TextField label="Factory Address" {...register("factory_address")} />
-        </Section>
-      )}
-
-      {step === 3 && (
-        <Section title="Products" action={<Button type="button" variant="outline" size="sm" onClick={() => items.append({ description: "", unit: "PCS" } as any)}><Plus className="h-3 w-3 mr-1" /> Add Row</Button>}>
-          <div className="overflow-x-auto">
-            <table className="gov-table">
-              <thead>
-                <tr>
-                  <th>Master</th>
-                  <th>Description</th>
-                  <th>Brand</th>
-                  <th>Image <span className="text-[10px] font-normal text-destructive">(required for PI)</span></th>
-                  <th>Pkgs</th>
-                  <th>Qty</th>
-                  <th>Unit</th>
-                  <th>Rate</th>
-                  <th>Amount</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.fields.map((f, i) => {
-                  const qty = Number(watched.items?.[i]?.quantity) || 0;
-                  const rate = Number(watched.items?.[i]?.rate) || 0;
-                  return (
-                    <tr key={f.id}>
-                      <td>
-                        <select className="h-8 text-xs border rounded px-1 w-36" value={watched.items?.[i]?.product_id || ""} onChange={(e) => pickProduct(i, e.target.value)}>
-                          <option value="">Custom</option>
-                          {(products ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                        </select>
-                      </td>
-                      <td>
-                        <Input {...register(`items.${i}.description`)} className="h-8 min-w-40" />
-                        <Input placeholder="Dimensions" {...register(`items.${i}.dimensions`)} className="h-7 mt-1 text-xs" />
-                      </td>
-                      <td><Input placeholder="Brand" {...register(`items.${i}.brand_name`)} className="h-8 w-24" /></td>
-                      <td className="min-w-40">
-                        {watched.items?.[i]?.image_url ? (
-                          <img src={fileUrl(watched.items[i].image_url)} alt="" className="h-16 w-16 object-cover rounded border mb-1" />
-                        ) : (
-                          <p className="text-[10px] text-destructive mb-1">Upload JPG/PNG</p>
-                        )}
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png"
-                          className="text-[10px] w-36"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) void uploadLineImage(i, file);
-                          }}
-                        />
-                      </td>
-                      <td><Input type="number" {...register(`items.${i}.packages`)} className="h-8 w-16" /></td>
-                      <td><Input type="number" {...register(`items.${i}.quantity`)} className="h-8 w-16" onBlur={() => setValue(`items.${i}.amount`, Number((qty * rate).toFixed(2)))} /></td>
-                      <td><Input {...register(`items.${i}.unit`)} className="h-8 w-16" /></td>
-                      <td><Input type="number" step="any" {...register(`items.${i}.rate`)} className="h-8 w-20" /></td>
-                      <td><Input type="number" step="any" {...register(`items.${i}.amount`)} className="h-8 w-24" /></td>
-                      <td><Button type="button" variant="ghost" size="icon" onClick={() => items.remove(i)}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <Grid cols={2}>
-            <Field label="HSN Code(s)" {...register("hsn_codes")} />
-            <Field label="Products (header)" {...register("products_desc")} />
-          </Grid>
-        </Section>
-      )}
-
-      {step === 4 && (
-        <Section title="Invoice / LC / Terms">
-          <Grid cols={3}>
-            <Field label="Proforma No" {...register("proforma_no")} />
-            <Field label="Proforma Date" {...register("proforma_date")} />
-            <Field label="Invoice No" {...register("invoice_no")} />
-            <Field label="Invoice Date" {...register("invoice_date")} />
-            <Field label="INR Invoice No" {...register("inr_invoice_no")} />
-            <Field label="INR Invoice Date" {...register("inr_invoice_date")} />
-            <Field label="Currency" {...register("invoice_currency")} />
-            <Field label="USD→INR week rate" type="number" step="any" {...register("exchange_rate")} />
-            <Field label="Payment Terms" {...register("payment_terms")} />
-            <Field label="Export Terms" {...register("export_terms")} />
-            <Field label="Loading Charge" type="number" {...register("loading_charge")} />
-            {nepal && (
+    <form
+      onSubmit={(e) => {
+        // Finish the cell being typed in before saving.
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        void handleSubmit(async (data) => void (await save(data)))(e);
+      }}
+      className="space-y-3"
+    >
+      <div className={`sticky ${formatOnly ? "top-0" : "top-[96px]"} z-30 -mx-4 border-b bg-background/95 px-4 pt-2 backdrop-blur md:-mx-6 md:px-6 print:hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+            <span className="font-mono text-sm font-semibold text-primary">{appNo ?? (proforma ? "New proforma" : "New application")}</span>
+            {totals && (
               <>
-                <Field label="Price increase" type="number" step="any" {...register("price_increase")} />
-                <Field label="Freight" type="number" step="any" {...register("freight")} />
+                <span>Total <b className="tabular-nums">{number(totals.usd)} {currency}</b></span>
+                {!proforma && <span>INR <b className="tabular-nums">₹ {number(totals.inr)}</b></span>}
+                {!proforma && <span>{totals.packages} pcs · net {number(totals.net, 0)} kg · gross {number(totals.gross, 0)} kg</span>}
               </>
             )}
-            <Field label="LC No" {...register("lc_no")} />
-            <Field label="LC Issue Date" {...register("lc_issue_date")} />
-            <Field label="LC Expiry Date" {...register("lc_expiry_date")} />
-            <Field label="Latest Shipment" {...register("latest_shipment_date")} />
-          </Grid>
-          <SelectField label="Bank from master" value="" onChange={pickBank} options={(banks ?? []).map((b) => ({ value: b.id, label: b.bank_name }))} />
-          <Grid cols={2}>
-            <Field label="Bank Name" {...register("bank_name")} />
-            <Field label="A/C No" {...register("bank_account")} />
-            <Field label="SWIFT" {...register("bank_swift")} />
-            <Field label="IFSC" {...register("bank_ifsc")} />
-          </Grid>
-          <Field label="Amount in Words" {...register("amount_in_words")} />
-          {nepal && <TextField label="Transit note (Nepal/Bhutan)" {...register("transit_note")} />}
-          <div className="text-xs rounded border bg-muted/40 p-2 space-y-0.5">
-            <div>FX total: <b>{totalAmount.toFixed(2)} {watched.invoice_currency}</b></div>
-            <div>INR at week rate {rate || "—"}: <b>₹ {inrPreview.toFixed(2)}</b> (must match INR invoice within ₹1)</div>
-            <div>Weights: {totalPkgs} pkgs · net {totalNet} kg · gross {totalGross} kg</div>
+            {dirty && <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900">Not saved yet</span>}
           </div>
-        </Section>
-      )}
-
-      {step === 5 && (
-        <Section title="Packing breakdown" action={<Button type="button" variant="outline" size="sm" onClick={() => packing.append({ description: "", serial_no: "" } as any)}><Plus className="h-3 w-3 mr-1" /> Add</Button>}>
-          <p className="text-xs text-muted-foreground">Used on the Packing List right-hand table (per-piece weights).</p>
-          <div className="overflow-x-auto">
-            <table className="gov-table">
-              <thead><tr><th>Sr</th><th>Description</th><th>PCS</th><th>Net/pc</th><th>Gross/pc</th><th>Net</th><th>Gross</th><th></th></tr></thead>
-              <tbody>
-                {packing.fields.map((f, i) => (
-                  <tr key={f.id}>
-                    <td><Input {...register(`packing_lines.${i}.serial_no`)} className="h-8 w-14" /></td>
-                    <td><Input {...register(`packing_lines.${i}.description`)} className="h-8" /></td>
-                    <td><Input type="number" {...register(`packing_lines.${i}.pcs`)} className="h-8 w-16" /></td>
-                    <td><Input type="number" step="any" {...register(`packing_lines.${i}.per_pcs_net`)} className="h-8 w-16" /></td>
-                    <td><Input type="number" step="any" {...register(`packing_lines.${i}.per_pcs_gross`)} className="h-8 w-16" /></td>
-                    <td><Input type="number" step="any" {...register(`packing_lines.${i}.net_weight`)} className="h-8 w-16" /></td>
-                    <td><Input type="number" step="any" {...register(`packing_lines.${i}.gross_weight`)} className="h-8 w-16" /></td>
-                    <td><Button type="button" variant="ghost" size="icon" onClick={() => packing.remove(i)}><Trash2 className="h-3.5 w-3.5" /></Button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="flex flex-wrap gap-2">
+            {!formatOnly && (
+              <Button type="button" variant="outline" size="sm" disabled={submitting || formState.isSubmitting} title="Shows only the format, without the side panel" onClick={() => void openFormat()}>
+                <ExternalLink className="mr-1 h-4 w-4" /> Open in new tab
+              </Button>
+            )}
+            {can("documents.generate") && (
+              <>
+                {sheet && (
+                  <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => open(sheet.key)}>
+                    <FileText className="mr-1 h-4 w-4" /> {busy === "pdf" ? "Opening…" : "View PDF"}
+                  </Button>
+                )}
+                <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => open(proforma ? "proforma_xlsx" : "xlsx")}>
+                  <FileSpreadsheet className="mr-1 h-4 w-4" /> {busy === "xlsx" ? "Preparing…" : "Download Excel"}
+                </Button>
+              </>
+            )}
+            {!readOnly && (
+              <Button type="submit" size="sm" disabled={submitting || formState.isSubmitting}>
+                <Save className="mr-1 h-4 w-4" /> {submitting || formState.isSubmitting ? "Saving…" : "Save"}
+              </Button>
+            )}
           </div>
-          <div className="overflow-x-auto mt-4">
-            <p className="text-xs font-medium mb-1">Line item weights</p>
-            <table className="gov-table">
-              <thead><tr><th>Item</th><th>Net Kg</th><th>Gross Kg</th></tr></thead>
-              <tbody>
-                {items.fields.map((f, i) => (
-                  <tr key={f.id}>
-                    <td className="text-xs">{watched.items?.[i]?.description}</td>
-                    <td><Input type="number" step="any" {...register(`items.${i}.net_weight`)} className="h-8" /></td>
-                    <td><Input type="number" step="any" {...register(`items.${i}.gross_weight`)} className="h-8" /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-2 text-xs">
+          {proforma ? <ProformaOptions form={form} disabled={readOnly} /> : <LoadNumber form={form} disabled={readOnly} />}
+          {(!proforma || currency === "INR") && <DollarRate form={form} disabled={readOnly} proforma={proforma} />}
+        </div>
+        <div className="flex items-end justify-between gap-3">
+          <div role="tablist" aria-label="Sheets" className={proforma ? "hidden" : "flex gap-1 overflow-x-auto"}>
+            {[...SHEETS, { key: "other" as const, label: "Other Details" }].map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === s.key}
+                onClick={() => setTab(s.key)}
+                className={`shrink-0 rounded-t border border-b-0 px-3 py-1.5 text-xs font-medium ${tab === s.key ? "border-primary bg-primary text-primary-foreground" : "bg-muted/60 hover:bg-muted"}`}
+              >
+                {s.label}
+              </button>
+            ))}
           </div>
-        </Section>
-      )}
-
-      {step === 6 && (
-        <Section title="Containers / VGM" action={<Button type="button" variant="outline" size="sm" onClick={() => containers.append({ size: "40 FT", quantity: "1x40 FT" } as any)}><Plus className="h-3 w-3 mr-1" /> Add</Button>}>
-          {containers.fields.map((f, i) => (
-            <div key={f.id} className="grid md:grid-cols-4 gap-2 border rounded p-3 mb-2">
-              <Field label="Container No." {...register(`containers.${i}.container_no`)} />
-              <Field label="Line Seal" {...register(`containers.${i}.line_seal_no`)} />
-              <Field label="E-Seal" {...register(`containers.${i}.electronic_seal_no`)} />
-              <div>
-                <Label className="gov-label">Line seal photo</Label>
-                {watched.containers?.[i]?.line_seal_photo_url ? <img src={fileUrl(watched.containers[i].line_seal_photo_url)} alt="" className="h-10 w-10 object-cover rounded border mt-1" /> : null}
-                <input type="file" accept="image/*" className="text-[10px] mt-1" onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadSeal(i, "line_seal_photo_url", file); }} />
-              </div>
-              <div>
-                <Label className="gov-label">E-seal photo</Label>
-                {watched.containers?.[i]?.electronic_seal_photo_url ? <img src={fileUrl(watched.containers[i].electronic_seal_photo_url)} alt="" className="h-10 w-10 object-cover rounded border mt-1" /> : null}
-                <input type="file" accept="image/*" className="text-[10px] mt-1" onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadSeal(i, "electronic_seal_photo_url", file); }} />
-              </div>
-              <p className="md:col-span-4 text-[11px] text-muted-foreground">
-                Verified: {watched.containers?.[i]?.line_seal_photo_url && watched.containers?.[i]?.electronic_seal_photo_url ? "Yes — both photos uploaded" : "No — upload both seal photos"}
-              </p>
-              <Field label="Quantity" {...register(`containers.${i}.quantity`)} />
-              <Field label="Size" {...register(`containers.${i}.size`)} />
-              <Field label="Tare Kg" type="number" {...register(`containers.${i}.tare_weight`)} />
-              <Field label="CSC Max Kg" type="number" {...register(`containers.${i}.csc_max_weight`)} />
-              <Field label="Type" {...register(`containers.${i}.container_type`)} />
+          {!readOnly && sheet && (
+            <div className="hidden shrink-0 gap-1 pb-1 sm:flex">
+              {sheet.add.map((a) => (
+                <Button key={a.list} type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => add(a.list)}>
+                  <Plus className="mr-1 h-3 w-3" /> {a.label}
+                </Button>
+              ))}
             </div>
-          ))}
-        </Section>
-      )}
-
-      {step === 7 && (
-        <Section title="Shipping">
-          <Grid cols={2}>
-            <SelectField label="Port of Loading" value={watched.port_loading_text} onChange={(v) => {
-              setValue("port_loading_text", v);
-              const p = (ports ?? []).find((x) => x.name === v);
-              setValue("port_loading_address", p?.address || "");
-            }} options={(ports ?? []).map((p) => ({ value: p.name, label: `${p.name}${p.country ? ` (${p.country})` : ""}` }))} />
-            <SelectField label="Port of Discharge" value={watched.port_discharge_text} onChange={(v) => {
-              setValue("port_discharge_text", v);
-              const p = (ports ?? []).find((x) => x.name === v);
-              setValue("port_discharge_address", p?.address || "");
-            }} options={(ports ?? []).map((p) => ({ value: p.name, label: `${p.name}${p.country ? ` (${p.country})` : ""}` }))} />
-            <SelectField label="Shipping Line" value={watched.shipping_line} onChange={(v) => setValue("shipping_line", v)} options={(lines ?? []).map((p) => ({ value: p.name, label: p.name }))} />
-            <Field label="Vessel" {...register("vessel_name")} />
-            <Field label="Voyage" {...register("voyage_number")} />
-            <Field label="Booking No" {...register("booking_number")} />
-            <Field label="B/L No" {...register("bl_number")} />
-            <Field label="ETD" {...register("etd")} />
-            <Field label="ETA" {...register("eta")} />
-          </Grid>
-        </Section>
-      )}
-
-      {step === 8 && (
-        <Section title="Certificates / Annexure extras">
-          <Grid cols={2}>
-            <Field label="Permission No" {...register("permission_no")} />
-            <Field label="Commissionerate" {...register("commissionerate")} />
-            <Field label="VGM / DOE date (same date)" {...register("vgm_date")} onBlur={(e: any) => setValue("examination_date", e.target.value)} />
-            <Field label="Examination Date (DOE)" {...register("examination_date")} onBlur={(e: any) => setValue("vgm_date", e.target.value)} />
-            <Field label="Examining Officer" {...register("examining_officer")} />
-          </Grid>
-          <div className="flex justify-between items-center">
-            <p className="text-xs font-medium">Manufacturer GST bills</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => bills.append({} as any)}><Plus className="h-3 w-3 mr-1" /> Add bill</Button>
-          </div>
-          {bills.fields.map((f, i) => (
-            <Grid cols={2} key={f.id}>
-              <Field label="Bill No" {...register(`gst_bills.${i}.bill_no`)} />
-              <Field label="Date" {...register(`gst_bills.${i}.bill_date`)} />
-              <Field label="Company" {...register(`gst_bills.${i}.company_name`)} />
-              <Field label="GSTIN" {...register(`gst_bills.${i}.gst_no`)} />
-            </Grid>
-          ))}
-          <TextField label="Declaration" rows={2} {...register("declaration")} />
-        </Section>
-      )}
-
-      {step === 9 && (
-        <Section title="Review">
-          <dl className="grid md:grid-cols-2 gap-2 text-sm">
-            <div><span className="gov-label">Consignee</span><div>{watched.consignee_name || "—"}</div></div>
-            <div><span className="gov-label">Destination</span><div>{watched.final_destination_text || "—"}</div></div>
-            <div><span className="gov-label">Invoice</span><div>{watched.invoice_no || "(auto)"} / {watched.invoice_date}</div></div>
-            <div><span className="gov-label">Total</span><div className="font-semibold tabular-nums">{totalAmount.toFixed(2)} {watched.invoice_currency} / ₹ {inrPreview.toFixed(2)}</div></div>
-            <div><span className="gov-label">Weights</span><div>{totalPkgs} pkgs · {totalNet} / {totalGross} kg</div></div>
-            <div><span className="gov-label">Items</span><div>{watched.items?.length || 0}</div></div>
-            <div><span className="gov-label">Containers</span><div>{watched.containers?.[0]?.container_no || "—"}</div></div>
-          </dl>
-          <p className="text-xs text-muted-foreground">Save after uploading product photos. Then use Proforma in the header. Every product line needs a JPG/PNG image.</p>
-        </Section>
-      )}
-
-      <div className="flex justify-between">
-        <Button type="button" variant="outline" disabled={step === 0} onClick={() => setStep((s) => s - 1)}><ChevronLeft className="h-4 w-4 mr-1" /> Previous</Button>
-        <Button type="button" disabled={step === FORM_STEPS.length - 1} onClick={() => setStep((s) => s + 1)}>Next <ChevronRight className="h-4 w-4 ml-1" /></Button>
+          )}
+        </div>
       </div>
+
+      {sheet ? (
+        <>
+          {!readOnly && <ColourGuide />}
+          <SheetEditor form={form} kind={sheet.key} disabled={readOnly} locked={locked} options={options} onPick={onPick} onAdd={add} onRemove={remove} onTotals={setTotals} />
+        </>
+      ) : (
+        <>
+          {!readOnly && <ColourGuide />}
+          <OtherDetails form={form} disabled={readOnly} />
+        </>
+      )}
     </form>
   );
 }
 
-function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="gov-panel">
-      <div className="gov-panel-header"><span>{title}</span>{action}</div>
-      <div className="p-4 space-y-3">{children}</div>
-    </section>
-  );
-}
-function Grid({ cols, children }: { cols: 2 | 3; children: React.ReactNode }) {
-  return <div className={`grid gap-3 ${cols === 3 ? "md:grid-cols-3" : "md:grid-cols-2"}`}>{children}</div>;
-}
-const Field = ({ label, ...rest }: any) => (
-  <div>
-    <Label className="gov-label">{label}</Label>
-    <Input className="h-9 mt-1" {...rest} />
-  </div>
-);
-const TextField = ({ label, rows = 2, ...rest }: any) => (
-  <div>
-    <Label className="gov-label">{label}</Label>
-    <Textarea rows={rows} className="mt-1" {...rest} />
-  </div>
-);
-function SelectField({ label, value, onChange, options }: { label: string; value?: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
-  return (
-    <div>
-      <Label className="gov-label">{label}</Label>
-      <select className="mt-1 h-9 w-full rounded border border-input bg-background px-2 text-sm" value={value || ""} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Select…</option>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-    </div>
-  );
+export const bankFields = (b?: any) => ({
+  bank_name: b?.bank_name || "",
+  bank_account: b?.account_no || "",
+  bank_swift: b?.swift_code || "",
+  bank_ifsc: b?.ifsc_code || "",
+  bank_branch: b?.branch || "",
+});
+
+export function useMaster(name: string) {
+  return useQuery({ queryKey: ["master", name], queryFn: () => api<any[]>(`/api/masters/${name}`) });
 }

@@ -8,11 +8,16 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { MultiSelect } from "@/components/multi-select";
+import { joinList, splitList } from "@/features/applications/schema";
 
 export interface MasterField {
   name: string;
   label: string;
-  type?: "text" | "number" | "textarea" | "image";
+  type?: "text" | "number" | "textarea" | "image" | "date" | "tags" | "select";
+  /** Choices of a select, or the master table whose names are the choices. */
+  options?: string[];
+  from?: string;
   required?: boolean;
 }
 
@@ -60,6 +65,8 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
   }
 
   async function save() {
+    const missing = fields.find((f) => f.required && !String(form[f.name] ?? "").trim());
+    if (missing) return void toast.error(`${missing.label} is required`);
     const payload: any = {};
     for (const f of fields) payload[f.name] = form[f.name] ?? null;
     try {
@@ -122,8 +129,20 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
                             if (file) void uploadImage(file);
                           }}
                         />
-                        {uploading && <p className="text-xs text-muted-foreground">Uploading to Cloudinary…</p>}
+                        {uploading && <p className="text-xs text-muted-foreground">Uploading…</p>}
                       </div>
+                    ) : f.type === "tags" ? (
+                      <div className="mt-1">
+                        <MultiSelect
+                          label="Choose or add"
+                          options={splitList(joinList(...(data ?? []).map((r) => r[f.name]))).map((value) => ({ value, label: value }))}
+                          chosen={splitList(form[f.name]).map((value) => ({ value, label: value }))}
+                          onToggle={(v, on) => setForm({ ...form, [f.name]: on ? joinList(form[f.name], v) : splitList(form[f.name]).filter((x) => x !== v).join(", ") })}
+                          onCreate={(v) => setForm({ ...form, [f.name]: joinList(form[f.name], v) })}
+                        />
+                      </div>
+                    ) : f.type === "select" ? (
+                      <SelectField field={f} value={form[f.name] ?? ""} onChange={(v) => setForm({ ...form, [f.name]: v })} />
                     ) : (
                       <Input type={f.type ?? "text"} value={form[f.name] ?? ""} onChange={(e) => setForm({ ...form, [f.name]: f.type === "number" ? Number(e.target.value) || null : e.target.value })} className="mt-1" />
                     )}
@@ -158,7 +177,7 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
                       {c === "image_url" && row[c] ? (
                         <img src={fileUrl(row[c])} alt="" className="h-10 w-10 rounded object-cover border" />
                       ) : (
-                        row[c] ?? "—"
+                        <span className="whitespace-pre-line">{(fields.find((f) => f.name === c)?.type === "date" ? String(row[c] ?? "").split("-").reverse().join(".") : row[c]) || "—"}</span>
                       )}
                     </td>
                   ))}
@@ -176,5 +195,17 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
         </div>
       </div>
     </div>
+  );
+}
+
+function SelectField({ field, value, onChange }: { field: MasterField; value: string; onChange: (v: string) => void }) {
+  const { data } = useQuery({ queryKey: ["master", field.from], queryFn: () => api<any[]>(`/api/masters/${field.from}`), enabled: Boolean(field.from) });
+  const options = field.options ?? (data ?? []).map((r) => r.name).filter(Boolean);
+  return (
+    <select aria-label={field.label} className="mt-1 h-9 w-full rounded border border-input bg-background px-2 text-sm" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Select…</option>
+      {value && !options.includes(value) && <option value={value}>{value}</option>}
+      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+    </select>
   );
 }

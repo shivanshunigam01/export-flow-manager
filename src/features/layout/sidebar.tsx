@@ -1,66 +1,19 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import {
-  LayoutDashboard, FileText, Users, Package, Globe2, Anchor, Ship,
-  Building2, FileStack, BellRing, BarChart3, Settings, ShieldCheck,
-  ClipboardList, FolderOpen, Factory, ScrollText, Wallet, Banknote,
-  FileCheck2, FilePlus2, StickyNote, Truck,
-} from "lucide-react";
+import { NAV } from "@/features/layout/nav";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/features/auth/auth-context";
 import { LoadsMenu } from "@/features/masters/loads-menu";
 import { BrandLogo } from "@/features/layout/brand-logo";
 
-const NAV: {
-  section: string;
-  items: { to: string; label: string; icon: typeof LayoutDashboard; permission?: string }[];
-}[] = [
-  { section: "Overview", items: [
-    { to: "/", label: "Dashboard", icon: LayoutDashboard, permission: "dashboard.view" },
-  ]},
-  { section: "Applications", items: [
-    { to: "/applications", label: "All Applications", icon: ClipboardList, permission: "applications.view" },
-    { to: "/applications/new", label: "New Application", icon: FileText, permission: "applications.create" },
-  ]},
-  { section: "Proforma", items: [
-    { to: "/proforma", label: "All Proformas", icon: FileCheck2, permission: "applications.view" },
-    { to: "/proforma/new", label: "New Proforma", icon: FilePlus2, permission: "applications.create" },
-  ]},
-  { section: "Documents", items: [
-    { to: "/documents", label: "Document Library", icon: FolderOpen, permission: "documents.view" },
-    { to: "/documents/templates", label: "Templates", icon: FileStack, permission: "documents.view" },
-    { to: "/billing", label: "Billing", icon: Wallet, permission: "billing.view" },
-  ]},
-  { section: "Masters", items: [
-    { to: "/masters/customers", label: "Customers", icon: Users, permission: "masters.view" },
-    { to: "/masters/suppliers", label: "Suppliers", icon: Factory, permission: "masters.view" },
-    { to: "/masters/products", label: "Products", icon: Package, permission: "masters.view" },
-    { to: "/masters/countries", label: "Countries", icon: Globe2, permission: "masters.view" },
-    { to: "/masters/ports", label: "Ports", icon: Anchor, permission: "masters.view" },
-    { to: "/masters/shipping-lines", label: "Shipping Lines", icon: Ship, permission: "masters.view" },
-    { to: "/masters/banks", label: "Banks", icon: Building2, permission: "masters.view" },
-    { to: "/masters/way-bills", label: "E-way Bills", icon: Truck, permission: "masters.view" },
-    { to: "/masters/sample-notes", label: "Sample Notes", icon: StickyNote, permission: "masters.view" },
-  ]},
-  { section: "Operations", items: [
-    { to: "/reports", label: "Reports", icon: BarChart3, permission: "reports.view" },
-    { to: "/fx", label: "Daily dollar rate", icon: Banknote, permission: "fx.manage" },
-    { to: "/notifications", label: "Notifications", icon: BellRing, permission: "notifications.view" },
-  ]},
-  { section: "System", items: [
-    { to: "/admin/users", label: "Users & Roles", icon: ShieldCheck, permission: "users.view" },
-    { to: "/admin/audit", label: "Audit Logs", icon: ScrollText, permission: "audit_logs.view" },
-    { to: "/settings", label: "Settings", icon: Settings, permission: "settings.manage" },
-  ]},
-];
-
 export function SidebarNav({ mobile = false }: Readonly<{ mobile?: boolean }>) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { can, user } = useAuth();
 
+  const loads = can("loads.view");
   const visible = NAV.map((sec) => ({
     ...sec,
     items: sec.items.filter((it) => !it.permission || can(it.permission)),
-  })).filter((sec) => sec.items.length > 0);
+  })).filter((sec) => sec.items.length > 0 || (sec.section === "Applications" && loads));
 
   return (
     <div className={cn("flex flex-col h-full", mobile && "h-full")}>
@@ -106,7 +59,7 @@ export function SidebarNav({ mobile = false }: Readonly<{ mobile?: boolean }>) {
                   </Link>
                 );
               })}
-              {sec.section === "Applications" && can("masters.view") && <LoadsMenu />}
+              {sec.section === "Applications" && loads && <LoadsMenu />}
             </div>
           </div>
         ))}

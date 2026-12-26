@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/auth-context";
 import { api, fetchPreview } from "@/lib/api";
 import { applicationPayload, emptyRow, formValues, FROM_SETTINGS, joinList, piecesPer, splitList, type ApplicationForm } from "./schema";
-import { DollarRate, LoadNumber, ProformaOptions, useDollarRate } from "./form-options";
+import { ChargesOption, DollarRate, IgstOption, LoadNumber, ProformaOptions, useDollarRate } from "./form-options";
 import { supplierNames, toggleSupplier } from "./parties";
 import { OPTIONAL_LISTS, SheetEditor, type ListName, type PickOption, type SheetKind, type Totals } from "./sheet-editor";
 import { ColourGuide } from "./field-source";
@@ -165,6 +165,8 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
           const now = getValues(pick).split("\n");
           return (notes ?? []).filter((n) => n.name && n.used_on !== (pick === "invoice_note" ? "Packing list" : "Invoice")).map((n) => ({ id: n.id, value: n.name, label: n.name, chosen: String(n.name).split("\n").every((l) => now.includes(l)) }));
         }
+        case "item_container":
+          return getValues("containers").map((c, i) => ({ value: String(i + 1), label: `Container ${i + 1}`, hint: c.container_no || "" }));
         case "bank":
           return (banks ?? []).filter((b) => b.bank_name).map((b) => ({ id: b.id, value: b.bank_name, label: b.bank_name, hint: b.account_no ? `A/C ending ${String(b.account_no).slice(-4)}` : "" }));
         case "country":
@@ -192,6 +194,10 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
         const next = (option.chosen ? now.filter((v) => !lines.includes(v)) : [...now, ...lines]).join(note ? "\n" : ", ");
         set(path, next);
         return next;
+      }
+      if (pick === "item_container") {
+        set(path, Number(option.value));
+        return;
       }
       if (pick === "supplier") return toggleSupplier(form, option.value, !option.chosen, suppliers);
       set(path, option.value);
@@ -267,10 +273,25 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
     [customers, products, suppliers, ports, banks, proforma, set, getValues],
   );
 
-  const add = useCallback((list: ListName) => set(list, [...((getValues(list) as any[]) ?? []), emptyRow[list]()]), [getValues, set]);
+  const add = useCallback(
+    (list: ListName) => {
+      const rows = (getValues(list) as any[]) ?? [];
+      const row: any = emptyRow[list]();
+      // A new product goes in the same container as the one before it.
+      if (list === "items" && rows.length) row.container_row = rows[rows.length - 1].container_row ?? null;
+      set(list, [...rows, row]);
+    },
+    [getValues, set],
+  );
   const remove = useCallback(
     (list: ListName, index: number) => {
       const next = ((getValues(list) as any[]) ?? []).filter((_, i) => i !== index);
+      // Products keep their container when another one is taken out.
+      if (list === "containers") getValues("items").forEach((it, i) => {
+        const at = Number(it.container_row) || 0;
+        if (at === index + 1 && next.length) set(`items.${i}.container_row`, null);
+        else if (at > index + 1) set(`items.${i}.container_row`, at - 1);
+      });
       set(list, next.length || OPTIONAL_LISTS.includes(list) ? next : [emptyRow[list]()]);
     },
     [getValues, set],
@@ -387,6 +408,8 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-2 text-xs">
           {proforma ? <ProformaOptions form={form} disabled={readOnly} /> : <LoadNumber form={form} disabled={readOnly} />}
           {(!proforma || currency === "INR") && <DollarRate form={form} disabled={readOnly} proforma={proforma} />}
+          {(tab === "invoice" || tab === "inr_invoice") && <ChargesOption key={`charges-${tab}`} form={form} disabled={readOnly} inr={tab === "inr_invoice"} />}
+          {(tab === "invoice" || tab === "inr_invoice") && <IgstOption key={tab} form={form} disabled={readOnly} inr={tab === "inr_invoice"} />}
         </div>
         <div className="flex items-end justify-between gap-3">
           <div role="tablist" aria-label="Sheets" className={proforma ? "hidden" : "flex gap-1 overflow-x-auto"}>

@@ -53,6 +53,48 @@ export function DollarRate({ form, disabled, proforma }: FormProps & { proforma?
   );
 }
 
+/** IGST for one invoice. The USD and the INR invoice keep separate choices. */
+export function IgstOption({ form, disabled, inr }: FormProps & { inr?: boolean }) {
+  const on = inr ? "inr_igst_on" : "igst_on";
+  const percent = inr ? "inr_igst_percent" : "igst_percent";
+  const invoice = inr ? "INR invoice" : "USD invoice";
+  const active = form.watch(on) === true;
+  const value = form.watch(percent);
+  return (
+    <div className="flex items-center gap-2">
+      <Toggle label={`IGST on ${invoice}`} disabled={disabled} value={active ? "yes" : "no"} onChange={(v) => form.setValue(on, v === "yes", { shouldDirty: true })} options={[["yes", "Yes"], ["no", "No"]]} />
+      {active && (
+        <label className="flex items-center gap-1">
+          <input aria-label={`IGST percent on the ${invoice}`} inputMode="decimal" type="number" step="0.01" min="0" max="100" disabled={disabled} className={`${BOX} w-16 tabular-nums`} value={value ?? ""} onChange={(e) => form.setValue(percent, e.target.value === "" ? null : Math.min(100, Math.max(0, Number(e.target.value))), { shouldDirty: true })} />
+          <span className="font-medium">%</span>
+        </label>
+      )}
+      {active && !Number(form.watch("exchange_rate")) && <span className="text-amber-800">Enter the dollar rate to calculate it.</span>}
+      {active && !Number(value) && <span className="text-amber-800">Enter the IGST percentage.</span>}
+    </div>
+  );
+}
+
+/** Loading and other charges for one invoice, added to that invoice's total only. */
+export function ChargesOption({ form, disabled, inr }: FormProps & { inr?: boolean }) {
+  const on = inr ? "inr_charges_on" : "charges_on";
+  const invoice = inr ? "INR invoice" : "USD invoice";
+  const active = form.watch(on) === true;
+  const currency = form.watch("invoice_currency") || "USD";
+  const fields = inr ? ([["inr_loading_charge", "Loading"], ["inr_other_charge", "Other"]] as const) : ([["loading_charge", "Loading"], ["other_charge", "Other"]] as const);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Toggle label={`Charges on ${invoice}`} disabled={disabled} value={active ? "yes" : "no"} onChange={(v) => form.setValue(on, v === "yes", { shouldDirty: true })} options={[["yes", "Yes"], ["no", "No"]]} />
+      {active && fields.map(([path, label]) => (
+        <label key={path} className="flex items-center gap-1">
+          <span>{label} ({currency})</span>
+          <input aria-label={`${label} charge on the ${invoice}`} inputMode="decimal" type="number" step="0.01" min="0" disabled={disabled} className={`${BOX} w-20 tabular-nums`} value={form.watch(path) || ""} onChange={(e) => form.setValue(path, e.target.value === "" ? null : Math.max(0, Number(e.target.value)), { shouldDirty: true })} />
+        </label>
+      ))}
+    </div>
+  );
+}
+
 export function useAddLoad() {
   const qc = useQueryClient();
   return async (name: string) => {
@@ -85,7 +127,7 @@ export function LoadNumber({ form, disabled }: FormProps) {
         <option value="">None</option>
         {value && !loads?.some((l) => l.name === value) && <option value={value}>{value}</option>}
         {(loads ?? []).map((l) => <option key={l.id} value={l.name}>{l.name}</option>)}
-        {can("masters.create") && <option value="+new">+ Add a load number…</option>}
+        {can("loads.create") && <option value="+new">+ Add a load number…</option>}
       </select>
     </label>
   );

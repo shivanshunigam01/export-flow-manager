@@ -444,11 +444,12 @@ function Cell({ cell, ...rest }: { cell: CellBox & Part } & CellProps) {
       <input
         ref={ref}
         {...common}
+        placeholder={cell.pick === "pi_note" && !f.shown && asText(get(rest.values, cell.path)).trim() ? "Same container as the next product" : undefined}
         autoComplete="off"
         inputMode={cell.kind === "number" || cell.kind === "packages" ? "decimal" : undefined}
         role={cell.pick ? "combobox" : undefined}
         aria-expanded={cell.pick ? open : undefined}
-        className={`absolute border-0 ${CELL} ${tint}`}
+        className={`absolute border-0 placeholder:font-normal placeholder:italic placeholder:text-slate-400 ${CELL} ${tint}`}
         style={style}
       />
       {cell.kind === "date" && !disabled && (
@@ -477,7 +478,7 @@ function Cell({ cell, ...rest }: { cell: CellBox & Part } & CellProps) {
           label={cell.label}
           style={{ left: (cell.x + cell.w) * k - 18, top: cell.y * k - 1 }}
           hasPhoto={Boolean(get(rest.values, `${seal[1]}.${seal[2]}_seal_photo_url`))}
-          onFile={(file) => takeSealPhoto(file, asText(get(rest.values, cell.path)), (number) => change(cell.path, number), (url) => change(`${seal[1]}.${seal[2]}_seal_photo_url`, url))}
+          onFile={(file, crop) => takeSealPhoto(file, crop, asText(get(rest.values, cell.path)), (number) => change(cell.path, number), (url) => change(`${seal[1]}.${seal[2]}_seal_photo_url`, url))}
         />
       )}
       {open && list.length > 0 && ref.current && <PickList anchor={ref.current} list={list} active={active} onChoose={choose} />}
@@ -486,7 +487,7 @@ function Cell({ cell, ...rest }: { cell: CellBox & Part } & CellProps) {
 }
 
 /** Takes a photo of the seal, lets the user crop to the number, then fills it in. */
-function SealCamera({ label, style, hasPhoto, onFile }: { label: string; style: React.CSSProperties; hasPhoto: boolean; onFile: (file: File) => Promise<unknown> }) {
+function SealCamera({ label, style, hasPhoto, onFile }: { label: string; style: React.CSSProperties; hasPhoto: boolean; onFile: (file: File, crop: File) => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<File | null>(null);
   return (
@@ -515,10 +516,10 @@ function SealCamera({ label, style, hasPhoto, onFile }: { label: string; style: 
         open={Boolean(pending)}
         label={label}
         onCancel={() => setPending(null)}
-        onCropped={async (file) => {
+        onCropped={async (file, crop) => {
           setPending(null);
           setBusy(true);
-          await onFile(file);
+          await onFile(file, crop);
           setBusy(false);
         }}
       />
@@ -581,6 +582,7 @@ function PhotoCell({ cell, values, disabled, change, k }: { cell: CellBox & Part
   const saved = asText(get(values, cell.path));
   const [missing, setMissing] = useState("");
   const url = saved === missing ? "" : saved;
+  const what = cell.path === "brand_logo_url" ? "brand logo" : "photo";
   const pad = 5 * k;
   async function upload(file?: File) {
     if (!file || disabled) return;
@@ -596,7 +598,7 @@ function PhotoCell({ cell, values, disabled, change, k }: { cell: CellBox & Part
   return (
     <div className="group absolute" style={{ left: cell.x * k, top: cell.y * k, width: cell.w * k, height: cell.h * k, padding: pad }}>
       <label
-        title={disabled ? undefined : url ? "Change photo" : "Add photo"}
+        title={disabled ? undefined : url ? `Change ${what}` : `Add ${what}`}
         className={`relative flex h-full w-full items-center justify-center rounded focus-within:ring-2 focus-within:ring-primary ${disabled ? "" : "cursor-pointer"} ${url || disabled ? "" : `border border-dashed border-amber-400 ${TINT}`}`}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -604,10 +606,10 @@ function PhotoCell({ cell, values, disabled, change, k }: { cell: CellBox & Part
           void upload(e.dataTransfer.files?.[0]);
         }}
       >
-        {url && <img src={fileUrl(url)} alt="Product" onError={() => setMissing(url)} className="max-h-full max-w-full object-contain" />}
+        {url && <img src={fileUrl(url)} alt={cell.label} onError={() => setMissing(url)} className="max-h-full max-w-full object-contain" />}
         {!disabled && (!url || busy) && (
           <span className="flex flex-col items-center gap-1 bg-white/70 px-1 text-center text-[11px] text-muted-foreground">
-            <ImagePlus className="h-5 w-5" /> {busy ? "Uploading…" : "Add photo"}
+            <ImagePlus className="h-5 w-5" /> {busy ? "Uploading…" : `Add ${what}`}
           </span>
         )}
         <input
@@ -623,7 +625,7 @@ function PhotoCell({ cell, values, disabled, change, k }: { cell: CellBox & Part
         />
       </label>
       {url && !disabled && (
-        <button type="button" tabIndex={-1} aria-label="Remove photo" title="Remove photo" className="absolute right-1 top-1 rounded bg-white p-1 text-muted-foreground opacity-0 shadow hover:text-destructive focus:opacity-100 group-hover:opacity-100" onClick={() => change(cell.path, "")}>
+        <button type="button" tabIndex={-1} aria-label={`Remove ${what}`} title={`Remove ${what}`} className="absolute right-1 top-1 rounded bg-white p-1 text-muted-foreground opacity-0 shadow hover:text-destructive focus:opacity-100 group-hover:opacity-100" onClick={() => change(cell.path, "")}>
           <Trash2 className="h-3 w-3" />
         </button>
       )}

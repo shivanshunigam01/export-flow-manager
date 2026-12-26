@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { Copy, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { ReviewBadge } from "@/features/proforma/review-panel";
 import { useAuth } from "@/features/auth/auth-context";
 import { ListPagination } from "@/features/applications/list-pagination";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ const day = (v?: string) => {
 
 function ProformaList() {
   const { can } = useAuth();
+  const all = can("records.all");
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [q, setQ] = useState("");
@@ -46,7 +48,7 @@ function ProformaList() {
           <h1 className="text-xl font-serif font-bold">Proforma</h1>
           <p className="text-xs text-muted-foreground">Proforma invoices in dollars, or in rupees for Nepal and Bhutan.</p>
         </div>
-        {can("applications.create") && (
+        {can("proforma.create") && (
           <div className="flex gap-2">
             <Button onClick={() => navigate({ to: "/proforma/new" })}><Plus className="mr-1 h-4 w-4" /> USD proforma</Button>
             <Button variant="outline" onClick={() => navigate({ to: "/proforma/new", search: { currency: "INR" } })}><Plus className="mr-1 h-4 w-4" /> INR proforma</Button>
@@ -59,7 +61,7 @@ function ProformaList() {
       </div>
       <div className="gov-panel overflow-x-auto">
         <table className="gov-table">
-          <thead><tr><th>Number</th><th>Date</th><th>Buyer</th><th>Destination</th><th className="text-right">Total</th><th>Bank details</th><th className="text-right">Actions</th></tr></thead>
+          <thead><tr><th>Number</th><th>Date</th><th>Buyer</th><th>Destination</th><th className="text-right">Total</th><th>Bank details</th>{all && <th>Made by</th>}<th>Review</th><th className="text-right">Actions</th></tr></thead>
           <tbody>
             {(data?.items ?? []).map((row) => (
               <tr key={row.id}>
@@ -69,13 +71,15 @@ function ProformaList() {
                 <td>{row.final_destination_text || "—"}</td>
                 <td className="text-right tabular-nums">{row.invoice_currency || "USD"} {Number(row.total_amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
                 <td>{row.show_bank === false ? "No" : "Yes"}</td>
+                {all && <td>{row.created_by_name || "—"}</td>}
+                <td><ReviewBadge status={row.review_status} /></td>
                 <td className="whitespace-nowrap text-right">
-                  {can("applications.create") && <Button variant="ghost" size="icon" title="Make a copy" aria-label={`Copy proforma ${row.proforma_no}`} onClick={() => navigate({ to: "/proforma/new", search: { copy: row.id } })}><Copy className="h-3.5 w-3.5" /></Button>}
-                  {can("applications.delete") && <Button variant="ghost" size="icon" title="Delete" aria-label={`Delete proforma ${row.proforma_no}`} onClick={() => remove(row)}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button>}
+                  {can("proforma.create") && <Button variant="ghost" size="icon" title="Make a copy" aria-label={`Copy proforma ${row.proforma_no}`} onClick={() => navigate({ to: "/proforma/new", search: { copy: row.id } })}><Copy className="h-3.5 w-3.5" /></Button>}
+                  {can("proforma.delete") && <Button variant="ghost" size="icon" title="Delete" aria-label={`Delete proforma ${row.proforma_no}`} onClick={() => remove(row)}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button>}
                 </td>
               </tr>
             ))}
-            {(isLoading || error || !data?.items.length) && <tr><td colSpan={7} className="py-8 text-center text-muted-foreground">{isLoading ? "Loading…" : error ? `Proformas could not be loaded. ${(error as Error).message}` : q ? "No proforma matches" : "No proformas yet"}</td></tr>}
+            {(isLoading || error || !data?.items.length) && <tr><td colSpan={9} className="py-8 text-center text-muted-foreground">{isLoading ? "Loading…" : error ? `Proformas could not be loaded. ${(error as Error).message}` : q ? "No proforma matches" : "No proformas yet"}</td></tr>}
           </tbody>
         </table>
       </div>

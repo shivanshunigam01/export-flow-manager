@@ -32,7 +32,7 @@ export function LoadsMenu() {
       </button>
       {open && (
         <div className="ml-6 mt-1 space-y-1 border-l border-sidebar-border pl-2">
-          {can("masters.create") && (
+          {can("loads.create") && (
             <form onSubmit={add} className="flex gap-1">
               <input aria-label="New load number" placeholder="Enter load number" className="h-8 min-w-0 flex-1 rounded border border-input bg-background px-2 text-xs" value={name} onChange={(e) => setName(e.target.value)} />
               <button type="submit" aria-label="Add load number" disabled={busy || !name.trim()} className="grid h-8 w-8 shrink-0 place-items-center rounded bg-primary text-primary-foreground disabled:opacity-40"><Plus className="h-4 w-4" /></button>

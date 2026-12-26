@@ -29,6 +29,8 @@ export const itemSchema = z.object({
   pcs_per_unit: z.coerce.number().optional().nullable(),
   inr_rate: z.coerce.number().optional().nullable(),
   pi_note: z.string().optional().default(""),
+  /** Which container the product goes in, counted from 1. */
+  container_row: z.coerce.number().optional().nullable(),
   /** Dollar rate a rupee proforma rate was worked out from. */
   usd_rate: z.coerce.number().optional().nullable(),
   rate: z.coerce.number().optional().nullable(),
@@ -77,6 +79,11 @@ export const applicationSchema = z.object({
   invoice_date: z.string().default(""),
   invoice_currency: z.string().default("USD"),
   exchange_rate: z.coerce.number().optional().nullable(),
+  /** The USD invoice and the INR invoice each have their own IGST choice. */
+  igst_on: z.boolean().default(false),
+  igst_percent: z.coerce.number().nullable().default(18),
+  inr_igst_on: z.boolean().default(false),
+  inr_igst_percent: z.coerce.number().nullable().default(18),
   fx_amount: z.coerce.number().optional().nullable(),
   inr_amount: z.coerce.number().optional().nullable(),
   inr_invoice_no: z.string().default(""),
@@ -112,6 +119,7 @@ export const applicationSchema = z.object({
   way_bills: z.array(z.string()).default([]),
   proforma_id: z.string().default(""),
   show_bank: z.boolean().default(true),
+  brand_logo_url: z.string().default(""),
   supplier_id: z.string().default(""),
   supplier_name: z.string().default(""),
   supplier_address: z.string().default(""),
@@ -146,7 +154,12 @@ export const applicationSchema = z.object({
   bank_swift: z.string().default(""),
   bank_ifsc: z.string().default(""),
   bank_branch: z.string().default(""),
-  loading_charge: z.coerce.number().default(0),
+  loading_charge: z.coerce.number().nullable().default(0),
+  other_charge: z.coerce.number().nullable().default(0),
+  charges_on: z.boolean().default(false),
+  inr_loading_charge: z.coerce.number().nullable().default(0),
+  inr_other_charge: z.coerce.number().nullable().default(0),
+  inr_charges_on: z.boolean().default(false),
   amount_in_words: z.string().default(""),
   declaration: z.string().default(""),
   permission_no: z.string().default(""),
@@ -185,7 +198,7 @@ export const FROM_SETTINGS = {
 export type ApplicationForm = z.infer<typeof applicationSchema>;
 
 export const emptyRow = {
-  items: () => ({ product_id: "", description: "", dimensions: "", hsn_code: "", quantity: null, unit: "SET", pcs_per_unit: 2, rate: null, inr_rate: null, amount: null, packages: null, net_weight: null, gross_weight: null, brand_name: "", image_url: "", pi_note: "" }),
+  items: () => ({ product_id: "", description: "", dimensions: "", hsn_code: "", quantity: null, unit: "SET", pcs_per_unit: 2, rate: null, inr_rate: null, amount: null, packages: null, net_weight: null, gross_weight: null, brand_name: "", image_url: "", pi_note: "", container_row: 1 as number | null }),
   containers: () => containerSchema.parse({}),
   packing_lines: () => packingLineSchema.parse({ pcs: null, per_pcs_net: null, per_pcs_gross: null, net_weight: null, gross_weight: null }),
   gst_bills: () => gstBillSchema.parse({}),
@@ -194,7 +207,7 @@ export const emptyRow = {
 };
 
 /** One set is two pieces. Unknown units say nothing about pieces. */
-export const piecesPer = (unit: string) => (/^sets?$/i.test(unit.trim()) ? 2 : /^(pcs?|pieces?|nos?)\.?$/i.test(unit.trim()) ? 1 : null);
+export const piecesPer = (unit: string) => (/^sets?$/i.test(unit.trim()) ? 2 : /^(pcs?|pieces?|nos?|box(es)?|ctns?|cartons?)\.?$/i.test(unit.trim()) ? 1 : null);
 
 /** Values kept together in one text, such as "69101000, 69109000". */
 export const splitList = (text?: string | null) => (text ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -215,6 +228,9 @@ export function formValues(saved?: Partial<ApplicationForm>): ApplicationForm {
   const empty = emptyApplication();
   const out: any = { ...empty };
   for (const [key, value] of Object.entries(saved ?? {})) if (value != null) out[key] = value;
+  // Saved before each invoice had its own charges: one amount stood on both.
+  if (saved?.charges_on == null) out.charges_on = Boolean(Number(out.loading_charge) || Number(out.other_charge));
+  if (saved?.inr_charges_on == null) Object.assign(out, { inr_charges_on: out.charges_on, inr_loading_charge: out.loading_charge, inr_other_charge: out.other_charge });
   for (const list of ["items", "containers", "packing_lines", "gst_bills"] as const) if (!out[list]?.length) out[list] = empty[list];
   return out;
 }

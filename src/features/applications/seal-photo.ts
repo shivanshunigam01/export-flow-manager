@@ -5,9 +5,9 @@ import { uploadSeal, type SealReading } from "@/lib/api";
  * Uploads a seal photo and fills in the number read from it. A different number that is already there is only
  * replaced when the user agrees, because it may have been typed from the seal itself.
  */
-export async function takeSealPhoto(file: File, current: string, setNumber: (n: string) => void, setPhoto: (url: string) => void): Promise<SealReading | null> {
+export async function takeSealPhoto(file: File, crop: File, current: string, setNumber: (n: string) => void, setPhoto: (url: string) => void): Promise<SealReading | null> {
   try {
-    const seal = await uploadSeal(file);
+    const seal = await uploadSeal(file, crop);
     setPhoto(seal.url);
     const same = (a: string, b: string) => a.replace(/\s/g, "").toUpperCase() === b.replace(/\s/g, "").toUpperCase();
     if (!seal.number) {

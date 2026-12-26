@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, getToken, setToken, ApiError } from "@/lib/api";
 
 export const PRIMARY_ADMIN_NAME = "Kishore Patel";
@@ -38,42 +39,6 @@ export const ROLE_HELP: Record<AppRole, string> = {
   viewer: "Read-only access.",
 };
 
-/** Used when /api/auth/me does not send a permissions array. */
-export const ROLE_PERMISSIONS: Record<AppRole, string[]> = {
-  super_admin: ["*"],
-  admin: ["*"],
-  ceo: ["applications.view", "applications.approve", "users.view", "dashboard.view", "reports.view", "billing.view", "documents.view", "documents.generate", "audit_logs.view", "notifications.view"],
-  manager: ["applications.view", "applications.edit", "applications.submit", "applications.approve", "applications.reject", "documents.view", "documents.generate", "dashboard.view", "reports.view", "notifications.view", "masters.view"],
-  documentation: [
-    "applications.view", "applications.create", "applications.edit", "applications.submit",
-    "masters.view", "masters.create", "masters.edit",
-    "documents.view", "documents.upload", "documents.generate",
-    "billing.view", "billing.create", "billing.edit",
-    "fx.manage",
-    "notifications.view",
-  ],
-  sales: [
-    "applications.view", "applications.create", "applications.edit", "applications.submit",
-    "masters.view", "masters.create",
-    "documents.view", "documents.generate",
-    "billing.view", "billing.create", "billing.edit",
-    "fx.manage",
-    "notifications.view",
-  ],
-  accounts: [
-    "applications.view", "applications.create", "applications.edit", "applications.submit",
-    "masters.view", "documents.view", "documents.generate",
-    "billing.view", "billing.create", "billing.edit",
-    "reports.view", "fx.manage", "notifications.view",
-  ],
-  warehouse: ["applications.view", "applications.edit", "masters.view", "documents.view", "documents.upload", "notifications.view"],
-  production: ["applications.view", "masters.view", "documents.view", "notifications.view"],
-  purchase: ["applications.view", "masters.view", "masters.create", "documents.view", "notifications.view"],
-  quality: ["applications.view", "masters.view", "documents.view", "notifications.view"],
-  viewer: ["applications.view", "masters.view", "documents.view", "notifications.view"],
-};
-
-export const ANALYTICS_ROLES: AppRole[] = ["super_admin", "admin", "ceo", "manager"];
 export const ADMIN_ROLES: AppRole[] = ["super_admin", "admin"];
 
 export interface AuthUser {
@@ -97,19 +62,14 @@ interface AuthCtx {
   hasRole: (r: AppRole | AppRole[]) => boolean;
   can: (permission: string | string[]) => boolean;
   isAdmin: boolean;
-  homePath: string;
 }
 
 const AuthContext = createContext<AuthCtx | null>(null);
 
-export function homePathForRole(role?: AppRole) {
-  if (role && ANALYTICS_ROLES.includes(role)) return "/";
-  return "/applications";
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const qc = useQueryClient();
 
   async function loadMe() {
     if (!getToken()) {
@@ -138,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         json: { email, password },
       });
+      qc.clear(); // nothing of an earlier user stays on this computer
       setToken(data.token);
       setUser(data.user);
       return {};
@@ -155,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setToken(null);
     setUser(null);
+    qc.clear();
   };
 
   const roles = user?.roles?.length ? user.roles : user?.role ? [user.role] : [];
@@ -165,14 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
   const can: AuthCtx["can"] = (permission) => {
     const need = Array.isArray(permission) ? permission : [permission];
-    if (roles.includes("super_admin") || roles.includes("admin") || user?.role === "super_admin" || user?.role === "admin") {
-      return true;
-    }
-    const fromApi = user?.permissions ?? [];
-    const fromRole = user?.role ? ROLE_PERMISSIONS[user.role] ?? [] : [];
-    const have = fromApi.length ? fromApi : fromRole;
-    if (have.includes("*")) return true;
-    return need.some((p) => have.includes(p));
+    return roles.some((r) => ADMIN_ROLES.includes(r)) || need.some((p) => user?.permissions?.includes(p));
   };
 
   return (
@@ -186,7 +141,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         hasRole,
         can,
         isAdmin: roles.some((r) => ADMIN_ROLES.includes(r)),
-        homePath: homePathForRole(user?.role),
       }}
     >
       {children}

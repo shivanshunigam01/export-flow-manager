@@ -30,9 +30,9 @@ export function OtherDetails({ form, disabled }: { form: UseFormReturn<Applicati
   const nepal = /nepal|bhutan/i.test(`${values.final_destination_text} ${values.country_id}`);
   const set = (path: string, value: unknown) => setValue(path as any, value as any, { shouldDirty: true });
 
-  async function seal(i: number, kind: "line" | "electronic", file?: File) {
-    if (!file) return;
-    await takeSealPhoto(file, form.getValues(`containers.${i}.${kind}_seal_no`) || "", (n) => set(`containers.${i}.${kind}_seal_no`, n), (url) => set(`containers.${i}.${kind}_seal_photo_url`, url));
+  async function seal(i: number, kind: "line" | "electronic", file?: File, crop?: File) {
+    if (!file || !crop) return;
+    await takeSealPhoto(file, crop, form.getValues(`containers.${i}.${kind}_seal_no`) || "", (n) => set(`containers.${i}.${kind}_seal_no`, n), (url) => set(`containers.${i}.${kind}_seal_photo_url`, url));
   }
   async function upload(path: string, folder: string, file?: File) {
     if (!file) return;
@@ -97,8 +97,8 @@ export function OtherDetails({ form, disabled }: { form: UseFormReturn<Applicati
             <Photo key={`i${i}`} label={it.description || `Product ${i + 1}`} url={it.image_url} onFile={(f) => upload(`items.${i}.image_url`, "products", f)} />
           ))}
           {values.containers.flatMap((c, i) => [
-            <Photo key={`l${i}`} label={`Line seal ${c.line_seal_no || i + 1}`} url={c.line_seal_photo_url} onFile={(f) => seal(i, "line", f)} busyText="Reading the number…" cropSeal />,
-            <Photo key={`e${i}`} label={`Electronic seal ${c.electronic_seal_no || i + 1}`} url={c.electronic_seal_photo_url} onFile={(f) => seal(i, "electronic", f)} busyText="Reading the number…" cropSeal />,
+            <Photo key={`l${i}`} label={`Line seal ${c.line_seal_no || i + 1}`} url={c.line_seal_photo_url} onFile={(f, crop) => seal(i, "line", f, crop)} busyText="Reading the number…" cropSeal />,
+            <Photo key={`e${i}`} label={`Electronic seal ${c.electronic_seal_no || i + 1}`} url={c.electronic_seal_photo_url} onFile={(f, crop) => seal(i, "electronic", f, crop)} busyText="Reading the number…" cropSeal />,
           ])}
         </div>
       </Section>
@@ -190,14 +190,14 @@ function Preview({ title, parties }: { title: string; parties: { name: string; a
     </div>
   );
 }
-function Photo({ label, url, onFile, busyText = "Uploading…", cropSeal }: { label: string; url?: string; onFile: (f?: File) => Promise<unknown>; busyText?: string; cropSeal?: boolean }) {
+function Photo({ label, url, onFile, busyText = "Uploading…", cropSeal }: { label: string; url?: string; onFile: (f?: File, crop?: File) => Promise<unknown>; busyText?: string; cropSeal?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState("");
   const [pending, setPending] = useState<File | null>(null);
 
-  async function send(file?: File) {
+  async function send(file?: File, crop?: File) {
     setBusy(true);
-    await onFile(file);
+    await onFile(file, crop);
     setBusy(false);
   }
 
@@ -229,9 +229,9 @@ function Photo({ label, url, onFile, busyText = "Uploading…", cropSeal }: { la
           open={Boolean(pending)}
           label={label}
           onCancel={() => setPending(null)}
-          onCropped={async (file) => {
+          onCropped={async (file, crop) => {
             setPending(null);
-            await send(file);
+            await send(file, crop);
           }}
         />
       )}

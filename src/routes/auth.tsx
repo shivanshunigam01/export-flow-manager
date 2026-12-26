@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { homePathForRole, useAuth } from "@/features/auth/auth-context";
+import { useAuth } from "@/features/auth/auth-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,7 +24,7 @@ function AuthPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!loading && user) navigate({ to: homePathForRole(user.role) });
+    if (!loading && user) navigate({ to: "/" });
   }, [loading, user, navigate]);
 
   async function onSignIn(e: React.FormEvent) {
@@ -141,7 +141,6 @@ function AuthPage() {
 
                 <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-3 text-[11px] text-white/55 space-y-1">
                   <div className="font-medium text-white/80">Administrator — Kishore Patel</div>
-                  <div>admin@srihari.co · Admin@1234</div>
                   <div>Kishore can add multiple staff under Users &amp; Roles. Staff sign in here with their own credentials.</div>
                 </div>
               </div>

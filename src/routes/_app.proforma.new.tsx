@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ApplicationForm } from "@/features/applications/application-form";
@@ -18,6 +18,7 @@ export const Route = createFileRoute("/_app/proforma/new")({
 
 function NewProforma() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const formatOnly = useFormatView();
   const { currency = "USD", copy } = Route.useSearch();
   const source = useQuery({ queryKey: ["proforma", copy], queryFn: () => api<any>(`/api/proformas/${copy}`), enabled: Boolean(copy) });
@@ -25,6 +26,8 @@ function NewProforma() {
   async function submit(data: FormValues) {
     try {
       const saved = await api<any>("/api/proformas", { method: "POST", json: savePayload(data) });
+      void qc.invalidateQueries({ queryKey: ["proformas"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success(`Proforma ${saved.proforma_no} saved`);
       void navigate({ to: "/proforma/$id", params: { id: saved.id }, search: formatOnly ? { view: "format" } : {} });
       return saved.id as string;

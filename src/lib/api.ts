@@ -114,10 +114,11 @@ export async function uploadImage(file: File, folder: string) {
 }
 
 export type SealReading = { url: string; number: string; sure: boolean; options: string[] };
-/** Stores a seal photo. The server reads the number printed on the seal. */
-export async function uploadSeal(file: File) {
+/** Stores the whole seal photo. The server reads the number from the cropped part. */
+export async function uploadSeal(file: File, crop: File) {
   const body = new FormData();
   body.append("file", file);
+  body.append("crop", crop);
   return apiUpload<SealReading>("/api/uploads/seal", body);
 }
 

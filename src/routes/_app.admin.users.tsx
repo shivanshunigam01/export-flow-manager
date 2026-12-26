@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { PRIMARY_ADMIN_EMAIL, PRIMARY_ADMIN_NAME, ROLE_HELP, ROLE_LABELS, type AppRole, useAuth } from "@/features/auth/auth-context";
+import { ModuleTicks, useModules } from "@/features/auth/module-ticks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,9 @@ interface Staff {
   roles: AppRole[];
   countries: string[];
   active: boolean;
+  /** The ticks in force, and whether an admin chose them or they come from the role. */
+  modules: string[];
+  modulesChosen: boolean;
 }
 
 const STAFF_ROLES: AppRole[] = [
@@ -49,7 +53,10 @@ const EMPTY = {
   role: "documentation" as AppRole,
   countries: "ALL",
   active: true,
+  /** Null until a tick is changed: then the role decides. */
+  modules: null as string[] | null,
 };
+const FULL: AppRole[] = ["admin", "super_admin"];
 
 function isPrimaryAdmin(row: { email?: string }) {
   return String(row.email || "").toLowerCase() === PRIMARY_ADMIN_EMAIL;
@@ -67,6 +74,9 @@ function UsersPage() {
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
+
+  const { data: choices } = useModules();
+  const ticks = form.modules ?? choices?.roles[form.role] ?? [];
 
   const { data, isLoading } = useQuery({
     queryKey: ["staff"],
@@ -90,6 +100,7 @@ function UsersPage() {
       role: row.role,
       countries: (row.countries ?? []).join(", ") || "ALL",
       active: row.active,
+      modules: row.modulesChosen ? row.modules : null,
     });
     setOpen(true);
   }
@@ -117,6 +128,7 @@ function UsersPage() {
           role: form.role,
           countries: scoped,
           active: form.active,
+          modules: form.modules,
         };
         if (form.password) payload.password = form.password;
         await api(`/api/users/${editing.id}`, { method: "PATCH", json: payload });
@@ -132,6 +144,8 @@ function UsersPage() {
             role: form.role,
             countries: scoped,
             active: form.active,
+            // What was ticked on the screen is what is saved, even when the role's own ticks were kept.
+            modules: FULL.includes(form.role) ? null : ticks,
           },
         });
         setCreated({ email: form.email, password: form.password });
@@ -143,6 +157,13 @@ function UsersPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function modulesText(u: Staff) {
+    if (FULL.includes(u.role)) return "Everything";
+    const names = (choices?.modules ?? []).filter((m) => u.modules?.includes(m.key)).map((m) => m.label);
+    if (names.length > 4) return <span title={names.join(", ")}>{names.slice(0, 3).join(", ")} and {names.length - 3} more</span>;
+    return names.join(", ") || "None";
   }
 
   async function deactivate(row: Staff) {
@@ -163,7 +184,7 @@ function UsersPage() {
           <h1 className="text-xl font-serif font-bold">Users & Roles</h1>
           <p className="text-xs text-muted-foreground max-w-2xl">
             Administrator <strong>{PRIMARY_ADMIN_NAME}</strong> can add as many staff members as needed.
-            Each person signs in with the email and password you set. Use <strong>Staff — Documentation</strong> or <strong>Staff — Sales</strong> so they can create applications, PI, and invoices.
+            Each person signs in with the email and password you set. Tick the modules each person may open.
           </p>
         </div>
         {canManage && (
@@ -182,9 +203,9 @@ function UsersPage() {
 
       <div className="grid sm:grid-cols-3 gap-3">
         {[
-          ["1", "Add staff", "Name, email, password, role"],
+          ["1", "Add staff", "Name, email, password, and tick the modules"],
           ["2", "They sign in", "Same login page as admin"],
-          ["3", "They work", "Create PI, applications, invoices"],
+          ["3", "They work", "Each on an own dashboard, seeing only their own work"],
         ].map(([n, t, d]) => (
           <div key={n} className="gov-panel p-3">
             <div className="text-[10px] font-mono text-primary">{n}</div>
@@ -203,6 +224,7 @@ function UsersPage() {
                 <th>Name</th>
                 <th>Email</th>
                 <th>Role</th>
+                <th>Modules</th>
                 <th>Countries</th>
                 <th>Status</th>
                 <th>Last Login</th>
@@ -211,7 +233,7 @@ function UsersPage() {
             </thead>
             <tbody>
               {isLoading && (
-                <tr><td colSpan={7} className="text-center py-8 text-muted-foreground">Loading…</td></tr>
+                <tr><td colSpan={8} className="text-center py-8 text-muted-foreground">Loading…</td></tr>
               )}
               {(data ?? []).map((u) => (
                 <tr key={u.id}>
@@ -223,6 +245,7 @@ function UsersPage() {
                   </td>
                   <td>{u.email}</td>
                   <td>{ROLE_LABELS[u.role] ?? u.role}</td>
+                  <td className="max-w-64 text-xs">{modulesText(u)}</td>
                   <td className="text-xs">{(u.countries ?? []).join(", ") || "—"}</td>
                   <td>
                     <Badge variant={u.active ? "secondary" : "outline"} className={u.active ? "bg-success/10 text-success border-0" : ""}>
@@ -242,7 +265,7 @@ function UsersPage() {
               ))}
               {!isLoading && !data?.length && (
                 <tr>
-                  <td colSpan={7} className="text-center py-8 text-muted-foreground">
+                  <td colSpan={8} className="text-center py-8 text-muted-foreground">
                     No staff yet. Click <button type="button" className="underline text-primary" onClick={openNew}>Add staff</button>.
                   </td>
                 </tr>
@@ -253,7 +276,7 @@ function UsersPage() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? (isPrimaryAdmin(editing) ? `Edit ${PRIMARY_ADMIN_NAME}` : "Edit staff") : "Add staff account"}</DialogTitle>
             <DialogDescription>
@@ -261,7 +284,7 @@ function UsersPage() {
                 ? "Share these details with the staff member. They use the same staff sign-in page."
                 : editing && isPrimaryAdmin(editing)
                   ? `${PRIMARY_ADMIN_NAME} is the fixed administrator. Staff accounts are added separately.`
-                  : "Give them Documentation or Sales so they can create applications, PI, and invoices. You can add as many staff as you need."}
+                  : "Choose a role, then tick the modules this person may open."}
             </DialogDescription>
           </DialogHeader>
 
@@ -323,7 +346,7 @@ function UsersPage() {
                   <Label>Role</Label>
                   <Select
                     value={form.role}
-                    onValueChange={(v) => setForm({ ...form, role: v as AppRole })}
+                    onValueChange={(v) => setForm({ ...form, role: v as AppRole, modules: null })}
                     disabled={Boolean(editing && isPrimaryAdmin(editing))}
                   >
                     <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
@@ -357,6 +380,17 @@ function UsersPage() {
                 <p className="md:col-span-2 text-[11px] text-muted-foreground">
                   Use <span className="font-medium">ALL</span> so they can work on every destination. Or comma-separated countries, e.g. Sri Lanka, Nigeria.
                 </p>
+                <div className="md:col-span-2">
+                  <Label>What can this person open?</Label>
+                  {FULL.includes(form.role) ? (
+                    <p className="mt-1 rounded border bg-muted/40 p-3 text-sm">An admin can open everything and sees the work of every user.</p>
+                  ) : (
+                    <div className="mt-1 space-y-1">
+                      <ModuleTicks value={ticks} onChange={(modules) => setForm({ ...form, modules })} />
+                      {form.role === "viewer" && <p className="text-[11px] text-muted-foreground">A Viewer can only read, whatever is ticked.</p>}
+                    </div>
+                  )}
+                </div>
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

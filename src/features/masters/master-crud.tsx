@@ -32,8 +32,9 @@ interface Props {
 
 export function MasterCrud({ title, description, table, fields, displayColumns, columnLabels = {} }: Props) {
   const qc = useQueryClient();
-  const { user } = useAuth();
-  const readOnly = user?.role === "viewer";
+  const { can } = useAuth();
+  const may = (action: "create" | "edit" | "delete") => can(`${table.replaceAll("-", "_")}.${action}`);
+  const mayChange = may("edit") || may("delete");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [form, setForm] = useState<Record<string, any>>({});
@@ -102,11 +103,13 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
           <h1 className="text-xl font-serif font-bold">{title}</h1>
           {description && <p className="text-xs text-muted-foreground">{description}</p>}
         </div>
-        {!readOnly && (
+        {(may("create") || may("edit")) && (
           <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button onClick={openNew}><Plus className="h-4 w-4 mr-2" /> New</Button>
-            </DialogTrigger>
+            {may("create") && (
+              <DialogTrigger asChild>
+                <Button onClick={openNew}><Plus className="h-4 w-4 mr-2" /> New</Button>
+              </DialogTrigger>
+            )}
             <DialogContent className="max-w-lg">
               <DialogHeader><DialogTitle>{editing ? `Edit ${title.slice(0, -1)}` : `New ${title.slice(0, -1)}`}</DialogTitle></DialogHeader>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -165,7 +168,7 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
             <thead>
               <tr>
                 {displayColumns.map((c) => <th key={c}>{columnLabels[c] ?? c}</th>)}
-                {!readOnly && <th className="w-20 text-right">Actions</th>}
+                {mayChange && <th className="w-20 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -181,10 +184,10 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
                       )}
                     </td>
                   ))}
-                  {!readOnly && (
+                  {mayChange && (
                     <td className="text-right">
-                      <Button variant="ghost" size="icon" onClick={() => openEdit(row)}><Pencil className="h-3.5 w-3.5" /></Button>
-                      <Button variant="ghost" size="icon" onClick={() => remove(row.id)}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button>
+                      {may("edit") && <Button variant="ghost" size="icon" aria-label="Edit" onClick={() => openEdit(row)}><Pencil className="h-3.5 w-3.5" /></Button>}
+                      {may("delete") && <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => remove(row.id)}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button>}
                     </td>
                   )}
                 </tr>

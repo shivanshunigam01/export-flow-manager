@@ -18,7 +18,7 @@ import { BrandLogo } from "@/features/layout/brand-logo";
 import { SidebarNav } from "@/features/layout/sidebar";
 
 export function TopBar() {
-  const { user, roles, signOut } = useAuth();
+  const { user, roles, signOut, can } = useAuth();
   const navigate = useNavigate();
   const primaryRole = roles[0];
   const { data } = useQuery({
@@ -53,7 +53,7 @@ export function TopBar() {
             <BrandLogo variant="header" />
           </div>
 
-          <div className="hidden md:flex flex-1 max-w-xl mx-4 relative">
+          {can("applications.view") && <div className="hidden md:flex flex-1 max-w-xl mx-4 relative">
             <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-white/45" />
             <Input
               placeholder="Search applications…"
@@ -65,7 +65,7 @@ export function TopBar() {
                 }
               }}
             />
-          </div>
+          </div>}
 
           <div className="flex items-center gap-1 sm:gap-2">
             <Button

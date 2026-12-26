@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { format } from "date-fns";
@@ -11,6 +11,14 @@ export const Route = createFileRoute("/_app/notifications")({
 
 function NotificationsPage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
+
+  async function open(n: any) {
+    if (n.entity_id && n.entity_type === "proforma") void navigate({ to: "/proforma/$id", params: { id: n.entity_id } });
+    if (n.entity_id && n.entity_type === "application") void navigate({ to: "/applications/$id", params: { id: n.entity_id } });
+    await api(`/api/notifications/${n.id}/read`, { method: "PATCH" }).catch(() => undefined);
+    void qc.invalidateQueries({ queryKey: ["notifications"] });
+  }
   const { data, isLoading } = useQuery({
     queryKey: ["notifications"],
     queryFn: () => api<{ items: any[]; unread: number }>("/api/notifications"),
@@ -32,10 +40,12 @@ function NotificationsPage() {
         {!isLoading && !items.length && <div className="p-8 text-center text-sm text-muted-foreground">No notifications yet.</div>}
         <ul className="divide-y">
           {items.map((n: any) => (
-            <li key={n.id} className="px-4 py-3 cursor-pointer" onClick={() => api(`/api/notifications/${n.id}/read`, { method: "PATCH" }).then(() => qc.invalidateQueries({ queryKey: ["notifications"] }))}>
+            <li key={n.id}>
+              <button type="button" className="block w-full px-4 py-3 text-left hover:bg-muted/50" onClick={() => void open(n)}>
               <div className="text-sm font-medium">{n.title} {!(n.read || n.isRead) && <span className="text-[10px] text-primary">NEW</span>}</div>
               <div className="text-xs text-muted-foreground">{n.message || n.body}</div>
               {n.created_at && <div className="text-[10px] text-muted-foreground mt-1">{format(new Date(n.created_at), "dd MMM yyyy · HH:mm")}</div>}
+              </button>
             </li>
           ))}
         </ul>

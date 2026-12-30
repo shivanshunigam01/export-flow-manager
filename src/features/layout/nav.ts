@@ -2,7 +2,7 @@ import {
   LayoutDashboard, FileText, Users, Package, Globe2, Anchor, Ship,
   Building2, FileStack, BellRing, BarChart3, Settings, ShieldCheck,
   ClipboardList, FolderOpen, Factory, ScrollText, Wallet, Banknote,
-  FileCheck2, FilePlus2, StickyNote, Truck,
+  FileCheck2, FilePlus2, StickyNote, Truck, Hash,
 } from "lucide-react";
 
 export const NAV: {
@@ -29,6 +29,7 @@ export const NAV: {
     { to: "/masters/customers", label: "Customers", icon: Users, permission: "customers.view" },
     { to: "/masters/suppliers", label: "Suppliers", icon: Factory, permission: "suppliers.view" },
     { to: "/masters/products", label: "Products", icon: Package, permission: "products.view" },
+    { to: "/masters/hsn-codes", label: "HSN Codes", icon: Hash, permission: "hsn_codes.view" },
     { to: "/masters/countries", label: "Countries", icon: Globe2, permission: "countries.view" },
     { to: "/masters/ports", label: "Ports", icon: Anchor, permission: "ports.view" },
     { to: "/masters/shipping-lines", label: "Shipping Lines", icon: Ship, permission: "shipping_lines.view" },

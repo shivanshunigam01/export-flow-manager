@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/features/auth/auth-context";
 import { useMaster } from "./application-form";
 import type { ApplicationForm } from "./schema";
+import type { Totals } from "./sheet-editor";
 
 type FormProps = { form: UseFormReturn<ApplicationForm>; disabled?: boolean };
 const BOX = "h-7 rounded border border-input bg-background px-2 text-xs";
@@ -54,10 +55,11 @@ export function DollarRate({ form, disabled, proforma }: FormProps & { proforma?
 }
 
 /** IGST for one invoice. The USD and the INR invoice keep separate choices. */
-export function IgstOption({ form, disabled, inr }: FormProps & { inr?: boolean }) {
+export function IgstOption({ form, disabled, inr, proforma }: FormProps & { inr?: boolean; proforma?: boolean }) {
   const on = inr ? "inr_igst_on" : "igst_on";
   const percent = inr ? "inr_igst_percent" : "igst_percent";
-  const invoice = inr ? "INR invoice" : "USD invoice";
+  const invoice = proforma ? "proforma" : inr ? "INR invoice" : "USD invoice";
+  const needsRate = !proforma || form.watch("invoice_currency") !== "INR";
   const active = form.watch(on) === true;
   const value = form.watch(percent);
   return (
@@ -69,9 +71,35 @@ export function IgstOption({ form, disabled, inr }: FormProps & { inr?: boolean 
           <span className="font-medium">%</span>
         </label>
       )}
-      {active && !Number(form.watch("exchange_rate")) && <span className="text-amber-800">Enter the dollar rate to calculate it.</span>}
+      {active && needsRate && !Number(form.watch("exchange_rate")) && <span className="text-amber-800">Enter the dollar rate to calculate it.</span>}
       {active && !Number(value) && <span className="text-amber-800">Enter the IGST percentage.</span>}
     </div>
+  );
+}
+
+export const isCif = (terms?: string | null) => /\bCIF\b/i.test(terms ?? "");
+
+/** What a CIF price already includes, the IGST on its rupee value and the transit note of a proforma. */
+export function CifOptions({ form, disabled, cif }: FormProps & { cif?: Totals["cif"] }) {
+  if (!isCif(form.watch("export_terms"))) return null;
+  const currency = form.watch("invoice_currency") || "USD";
+  const rupees = (n: number) => `₹ ${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return (
+    <>
+      {([["cif_insurance", "Insurance"], ["cif_freight", "Freight"]] as const).map(([path, label]) => (
+        <label key={path} className="flex items-center gap-1.5">
+          <span className="font-medium">{label} ({currency})</span>
+          <input aria-label={`${label} included in the CIF price`} inputMode="decimal" type="number" step="0.01" min="0" disabled={disabled} className={`${BOX} w-20 tabular-nums`} value={form.watch(path) || ""} onChange={(e) => form.setValue(path, Math.max(0, Number(e.target.value) || 0), { shouldDirty: true })} />
+        </label>
+      ))}
+      <IgstOption form={form} disabled={disabled} proforma />
+      <label className="flex items-center gap-1.5">
+        <span className="font-medium">Transit note</span>
+        <input disabled={disabled} className={`${BOX} w-60`} placeholder="GOODS IN TRANSIT TO ETHIOPIA" value={form.watch("transit_note") ?? ""} onChange={(e) => form.setValue("transit_note", e.target.value, { shouldDirty: true })} />
+      </label>
+      {cif && cif.inr > 0 && <span>INR value <b className="tabular-nums">{rupees(cif.inr)}</b></span>}
+      {cif?.igst && <span>IGST {cif.igst.percent}% <b className="tabular-nums">{rupees(cif.igst.tax)}</b></span>}
+    </>
   );
 }
 

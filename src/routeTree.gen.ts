@@ -27,6 +27,7 @@ import { Route as AppDocumentsTemplatesRouteImport } from './routes/_app.documen
 import { Route as AppMastersBanksRouteImport } from './routes/_app.masters.banks'
 import { Route as AppMastersCountriesRouteImport } from './routes/_app.masters.countries'
 import { Route as AppMastersCustomersRouteImport } from './routes/_app.masters.customers'
+import { Route as AppMastersHsnCodesRouteImport } from './routes/_app.masters.hsn-codes'
 import { Route as AppMastersLoadsRouteImport } from './routes/_app.masters.loads'
 import { Route as AppMastersPortsRouteImport } from './routes/_app.masters.ports'
 import { Route as AppMastersProductsRouteImport } from './routes/_app.masters.products'
@@ -127,6 +128,11 @@ const AppMastersCustomersRoute = AppMastersCustomersRouteImport.update({
   path: '/masters/customers',
   getParentRoute: () => AppRoute,
 } as any)
+const AppMastersHsnCodesRoute = AppMastersHsnCodesRouteImport.update({
+  id: '/masters/hsn-codes',
+  path: '/masters/hsn-codes',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMastersLoadsRoute = AppMastersLoadsRouteImport.update({
   id: '/masters/loads',
   path: '/masters/loads',
@@ -194,6 +200,7 @@ export interface FileRoutesByFullPath {
   '/masters/banks': typeof AppMastersBanksRoute
   '/masters/countries': typeof AppMastersCountriesRoute
   '/masters/customers': typeof AppMastersCustomersRoute
+  '/masters/hsn-codes': typeof AppMastersHsnCodesRoute
   '/masters/loads': typeof AppMastersLoadsRoute
   '/masters/ports': typeof AppMastersPortsRoute
   '/masters/products': typeof AppMastersProductsRoute
@@ -223,6 +230,7 @@ export interface FileRoutesByTo {
   '/masters/banks': typeof AppMastersBanksRoute
   '/masters/countries': typeof AppMastersCountriesRoute
   '/masters/customers': typeof AppMastersCustomersRoute
+  '/masters/hsn-codes': typeof AppMastersHsnCodesRoute
   '/masters/loads': typeof AppMastersLoadsRoute
   '/masters/ports': typeof AppMastersPortsRoute
   '/masters/products': typeof AppMastersProductsRoute
@@ -254,6 +262,7 @@ export interface FileRoutesById {
   '/_app/masters/banks': typeof AppMastersBanksRoute
   '/_app/masters/countries': typeof AppMastersCountriesRoute
   '/_app/masters/customers': typeof AppMastersCustomersRoute
+  '/_app/masters/hsn-codes': typeof AppMastersHsnCodesRoute
   '/_app/masters/loads': typeof AppMastersLoadsRoute
   '/_app/masters/ports': typeof AppMastersPortsRoute
   '/_app/masters/products': typeof AppMastersProductsRoute
@@ -285,6 +294,7 @@ export interface FileRouteTypes {
     | '/masters/banks'
     | '/masters/countries'
     | '/masters/customers'
+    | '/masters/hsn-codes'
     | '/masters/loads'
     | '/masters/ports'
     | '/masters/products'
@@ -314,6 +324,7 @@ export interface FileRouteTypes {
     | '/masters/banks'
     | '/masters/countries'
     | '/masters/customers'
+    | '/masters/hsn-codes'
     | '/masters/loads'
     | '/masters/ports'
     | '/masters/products'
@@ -344,6 +355,7 @@ export interface FileRouteTypes {
     | '/_app/masters/banks'
     | '/_app/masters/countries'
     | '/_app/masters/customers'
+    | '/_app/masters/hsn-codes'
     | '/_app/masters/loads'
     | '/_app/masters/ports'
     | '/_app/masters/products'
@@ -491,6 +503,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMastersCustomersRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/masters/hsn-codes': {
+      id: '/_app/masters/hsn-codes'
+      path: '/masters/hsn-codes'
+      fullPath: '/masters/hsn-codes'
+      preLoaderRoute: typeof AppMastersHsnCodesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/masters/loads': {
       id: '/_app/masters/loads'
       path: '/masters/loads'
@@ -579,6 +598,7 @@ interface AppRouteChildren {
   AppMastersBanksRoute: typeof AppMastersBanksRoute
   AppMastersCountriesRoute: typeof AppMastersCountriesRoute
   AppMastersCustomersRoute: typeof AppMastersCustomersRoute
+  AppMastersHsnCodesRoute: typeof AppMastersHsnCodesRoute
   AppMastersLoadsRoute: typeof AppMastersLoadsRoute
   AppMastersPortsRoute: typeof AppMastersPortsRoute
   AppMastersProductsRoute: typeof AppMastersProductsRoute
@@ -608,6 +628,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMastersBanksRoute: AppMastersBanksRoute,
   AppMastersCountriesRoute: AppMastersCountriesRoute,
   AppMastersCustomersRoute: AppMastersCustomersRoute,
+  AppMastersHsnCodesRoute: AppMastersHsnCodesRoute,
   AppMastersLoadsRoute: AppMastersLoadsRoute,
   AppMastersPortsRoute: AppMastersPortsRoute,
   AppMastersProductsRoute: AppMastersProductsRoute,

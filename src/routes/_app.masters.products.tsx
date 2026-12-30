@@ -9,7 +9,7 @@ export const Route = createFileRoute("/_app/masters/products")({
       table="products"
       fields={[
         { name: "name", label: "Product Name", required: true },
-        { name: "hsn_code", label: "HSN Codes", type: "tags" },
+        { name: "hsn_code", label: "HSN Codes", type: "tags", from: "hsn_codes" },
         { name: "product_header", label: "Product Headers", type: "tags" },
         { name: "unit", label: "Unit (1 SET = 2 pieces)", type: "select", options: ["SET", "PCS", "SQM", "BOX"] },
         { name: "default_rate", label: "Default Rate (USD)", type: "number" },

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/auth-context";
 import { api, fetchPreview } from "@/lib/api";
 import { applicationPayload, emptyRow, formValues, FROM_SETTINGS, joinList, piecesPer, splitList, type ApplicationForm } from "./schema";
-import { ChargesOption, DollarRate, IgstOption, LoadNumber, ProformaOptions, useDollarRate } from "./form-options";
+import { ChargesOption, CifOptions, DollarRate, isCif, IgstOption, LoadNumber, ProformaOptions, useDollarRate } from "./form-options";
 import { supplierNames, toggleSupplier } from "./parties";
 import { OPTIONAL_LISTS, SheetEditor, type ListName, type PickOption, type SheetKind, type Totals } from "./sheet-editor";
 import { ColourGuide } from "./field-source";
@@ -103,6 +103,7 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
   const { data: suppliers } = useMaster("suppliers");
   const { data: banks } = useMaster("banks");
   const { data: notes } = useMaster("sample_notes");
+  const { data: hsnCodes } = useMaster("hsn_codes");
   const today = useDollarRate().data?.today?.usd_inr;
 
   // Only today's rate is filled in. When none is set for today, the rate stays empty.
@@ -158,7 +159,7 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
           const field = pick === "hsn" ? "hsn_codes" : "products_desc";
           const known = (products ?? []).map((p) => (pick === "hsn" ? p.hsn_code : p.product_header));
           const now = splitList(getValues(field));
-          return splitList(joinList(getValues(field), ...known, pick === "header" ? "CERAMIC SANITARY WARE" : "")).map((value) => ({ value, label: value, chosen: now.includes(value) }));
+          return splitList(joinList(getValues(field), ...known, ...(pick === "hsn" ? (hsnCodes ?? []).map((c) => c.name) : ["CERAMIC SANITARY WARE"]))).map((value) => ({ value, label: value, hint: pick === "hsn" ? hsnCodes?.find((c) => c.name === value)?.description || "" : "", chosen: now.includes(value) }));
         }
         case "invoice_note":
         case "packing_note": {
@@ -180,7 +181,7 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
           return FIXED[pick] ?? [];
       }
     },
-    [customers, products, suppliers, countries, ports, banks, notes, proforma, getValues],
+    [customers, products, suppliers, countries, ports, banks, notes, hsnCodes, proforma, getValues],
   );
 
   const onPick = useCallback(
@@ -407,7 +408,8 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-2 text-xs">
           {proforma ? <ProformaOptions form={form} disabled={readOnly} /> : <LoadNumber form={form} disabled={readOnly} />}
-          {(!proforma || currency === "INR") && <DollarRate form={form} disabled={readOnly} proforma={proforma} />}
+          {(!proforma || currency === "INR" || isCif(form.watch("export_terms"))) && <DollarRate form={form} disabled={readOnly} proforma={proforma} />}
+          {proforma && <CifOptions form={form} disabled={readOnly} cif={totals?.cif} />}
           {(tab === "invoice" || tab === "inr_invoice") && <ChargesOption key={`charges-${tab}`} form={form} disabled={readOnly} inr={tab === "inr_invoice"} />}
           {(tab === "invoice" || tab === "inr_invoice") && <IgstOption key={tab} form={form} disabled={readOnly} inr={tab === "inr_invoice"} />}
         </div>

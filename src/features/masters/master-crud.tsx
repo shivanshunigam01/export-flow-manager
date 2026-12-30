@@ -15,7 +15,7 @@ export interface MasterField {
   name: string;
   label: string;
   type?: "text" | "number" | "textarea" | "image" | "date" | "tags" | "select";
-  /** Choices of a select, or the master table whose names are the choices. */
+  /** Choices of a select, or the master table whose names are the choices of a select or of tags. */
   options?: string[];
   from?: string;
   required?: boolean;
@@ -136,13 +136,7 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
                       </div>
                     ) : f.type === "tags" ? (
                       <div className="mt-1">
-                        <MultiSelect
-                          label="Choose or add"
-                          options={splitList(joinList(...(data ?? []).map((r) => r[f.name]))).map((value) => ({ value, label: value }))}
-                          chosen={splitList(form[f.name]).map((value) => ({ value, label: value }))}
-                          onToggle={(v, on) => setForm({ ...form, [f.name]: on ? joinList(form[f.name], v) : splitList(form[f.name]).filter((x) => x !== v).join(", ") })}
-                          onCreate={(v) => setForm({ ...form, [f.name]: joinList(form[f.name], v) })}
-                        />
+                        <TagsField field={f} rows={data ?? []} value={form[f.name]} onChange={(change) => setForm((prev) => ({ ...prev, [f.name]: change(prev[f.name]) }))} />
                       </div>
                     ) : f.type === "select" ? (
                       <SelectField field={f} value={form[f.name] ?? ""} onChange={(v) => setForm({ ...form, [f.name]: v })} />
@@ -198,6 +192,36 @@ export function MasterCrud({ title, description, table, fields, displayColumns, 
         </div>
       </div>
     </div>
+  );
+}
+
+/** Several values in one field. With `from`, they come from another master, and new ones are added to it. */
+function TagsField({ field, rows, value, onChange }: { field: MasterField; rows: any[]; value?: string; onChange: (change: (now?: string) => string) => void }) {
+  const qc = useQueryClient();
+  const { can } = useAuth();
+  const { data: master } = useQuery({ queryKey: ["master", field.from], queryFn: () => api<any[]>(`/api/masters/${field.from}`), enabled: Boolean(field.from) });
+  const hints = new Map((master ?? []).map((r) => [String(r.name), r.description as string | undefined]));
+  const known = splitList(joinList(...hints.keys(), ...rows.map((r) => r[field.name])));
+
+  async function create(v: string) {
+    if (field.from) {
+      try {
+        await api(`/api/masters/${field.from}`, { method: "POST", json: { name: v } });
+        void qc.invalidateQueries({ queryKey: ["master", field.from] });
+      } catch (e: any) {
+        return void toast.error(e.message ?? "It could not be added");
+      }
+    }
+    onChange((now) => joinList(now, v));
+  }
+  return (
+    <MultiSelect
+      label={field.from ? "Choose one or more" : "Choose or add"}
+      options={known.map((v) => ({ value: v, label: v, hint: hints.get(v) || undefined }))}
+      chosen={splitList(value).map((v) => ({ value: v, label: v }))}
+      onToggle={(v, on) => onChange((now) => (on ? joinList(now, v) : splitList(now).filter((x) => x !== v).join(", ")))}
+      onCreate={!field.from || can(`${field.from}.create`) ? (v) => void create(v) : undefined}
+    />
   );
 }
 

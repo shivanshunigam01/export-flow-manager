@@ -15,7 +15,7 @@ import { takeSealPhoto } from "./seal-photo";
  */
 
 export type SheetKind = "proforma" | "invoice" | "inr_invoice" | "packing_list" | "annexure" | "vgm";
-export type Totals = { usd: number; inr: number; packages: number; net: number; gross: number };
+export type Totals = { usd: number; inr: number; packages: number; net: number; gross: number; cif?: { inr: number; igst: { percent: number; tax: number } | null } | null };
 export type PickOption = { value: string; label: string; hint?: string; id?: string; chosen?: boolean };
 export type ListName = "items" | "containers" | "packing_lines" | "gst_bills" | "other_consignees" | "other_notify";
 

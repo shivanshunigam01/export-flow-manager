@@ -1,3 +1,4 @@
+import { isCif } from "@/features/applications/form-options";
 import type { ApplicationForm } from "@/features/applications/schema";
 
 /** Details that belong to one saved record and must not travel to a copy. */
@@ -13,5 +14,7 @@ export function fromProforma(pi: any): Partial<ApplicationForm> {
   const rupees = pi.invoice_currency === "INR";
   // "2ND CONTAINER" under a product says which container it goes in.
   const items = (pi.items ?? []).map((it: any) => ({ ...it, container_row: Number(/^\s*(\d+)/.exec(it.pi_note ?? "")?.[1]) || it.container_row || null }));
-  return { ...strip(pi), items, proforma_id: pi.id, proforma_no: pi.proforma_no, proforma_date: pi.proforma_date, exchange_rate: rupees ? 1 : null };
+  // Without CIF the proforma did not show these, so they are not carried over unseen.
+  const cif = isCif(pi.export_terms) ? {} : { igst_on: false, cif_insurance: 0, cif_freight: 0 };
+  return { ...strip(pi), ...cif, items, proforma_id: pi.id, proforma_no: pi.proforma_no, proforma_date: pi.proforma_date, exchange_rate: rupees ? 1 : null };
 }

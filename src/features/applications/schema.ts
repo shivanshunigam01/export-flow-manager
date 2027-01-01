@@ -92,8 +92,9 @@ export const applicationSchema = z.object({
   vgm_date: z.string().default(""),
   price_increase: z.coerce.number().default(0),
   freight: z.coerce.number().default(0),
-  cif_insurance: z.coerce.number().default(0),
-  cif_freight: z.coerce.number().default(0),
+  /** Empty until it is entered. 0 says there is none. */
+  cif_insurance: z.coerce.number().nullable().default(0),
+  cif_freight: z.coerce.number().nullable().default(0),
   gateway_port: z.string().default(""),
   inr_payment_terms: z.string().default(""),
   igst_bond_text: z.string().default(""),

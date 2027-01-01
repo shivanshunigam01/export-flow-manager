@@ -27,6 +27,7 @@ function ProformaPage() {
       const saved = await api<any>(`/api/proformas/${id}`, { method: "PATCH", json: savePayload(form, { version: data.version }) });
       qc.setQueryData(["proforma", id], saved);
       void qc.invalidateQueries({ queryKey: ["proformas"] });
+      void qc.invalidateQueries({ queryKey: ["master", "products"] });
       void qc.invalidateQueries({ queryKey: ["proforma-reviews", id] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success("Saved");
@@ -49,7 +50,7 @@ function ProformaPage() {
         </div>
       </div>
       {!formatOnly && (isAdmin || data.created_by === user?.id) && <ReviewPanel key={id} id={id} unsaved={dirty} />}
-      <ApplicationForm key={id} proforma recordId={id} appNo={data.proforma_no} initialValues={data} revision={data.version} onSubmit={save} onDirtyChange={setDirty} readOnly={!can("proforma.edit")} />
+      <ApplicationForm key={`form-${id}`} proforma recordId={id} appNo={data.proforma_no} initialValues={data} revision={data.version} onSubmit={save} onDirtyChange={setDirty} readOnly={!can("proforma.edit")} />
     </div>
   );
 }

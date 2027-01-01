@@ -10,6 +10,8 @@ import type { Totals } from "./sheet-editor";
 
 type FormProps = { form: UseFormReturn<ApplicationForm>; disabled?: boolean };
 const BOX = "h-7 rounded border border-input bg-background px-2 text-xs";
+const DOLLAR_RATE = "Dollar rate";
+const RED = "border-red-600 bg-red-50 ring-1 ring-red-600";
 const money = (n: number) => Math.round(n * 100) / 100;
 
 export type FxRate = { id: string; rate_date: string; usd_inr: number; note?: string; created_by_name?: string };
@@ -23,6 +25,7 @@ export function DollarRate({ form, disabled, proforma }: FormProps & { proforma?
   const { data } = useDollarRate();
   const rate = Number(form.watch("exchange_rate")) || 0;
   const today = data?.today?.usd_inr;
+  const needed = Boolean(proforma) && !disabled && cifMissing(form.getValues()).includes(DOLLAR_RATE);
   if (!proforma && (form.watch("invoice_currency") || "USD") !== "USD") return null;
 
   function change(next: number | null) {
@@ -38,7 +41,7 @@ export function DollarRate({ form, disabled, proforma }: FormProps & { proforma?
     <div className="flex items-center gap-2">
       <label className="flex items-center gap-1.5">
         <span className="font-medium">1 USD = ₹</span>
-        <input aria-label="Dollar rate for this document" inputMode="decimal" type="number" step="0.01" min="0" disabled={disabled} className={`${BOX} w-24 tabular-nums`} value={form.watch("exchange_rate") ?? ""} onChange={(e) => change(e.target.value === "" ? null : Number(e.target.value))} />
+        <input aria-label="Dollar rate for this document" inputMode="decimal" type="number" step="0.01" min="0" disabled={disabled} aria-invalid={needed} className={`${BOX} w-24 tabular-nums ${needed ? RED : ""}`} value={form.watch("exchange_rate") ?? ""} onChange={(e) => change(e.target.value === "" ? null : Number(e.target.value))} />
       </label>
       {data && !today && (
         <span className="text-amber-800">
@@ -79,17 +82,58 @@ export function IgstOption({ form, disabled, inr, proforma }: FormProps & { inr?
 
 export const isCif = (terms?: string | null) => /\bCIF\b/i.test(terms ?? "");
 
+const CIF_CHARGES = [
+  ["cif_freight", "Freight", "Freight included in the CIF price"],
+  ["cif_insurance", "Insurance", "Insurance included in the CIF price"],
+  ["other_charge", "Other charges", "Other charges added to the total"],
+] as const;
+const notEntered = (value: unknown) => value == null || value === "";
+
+/** What still has to be entered on a CIF proforma. An amount of 0 counts as entered. */
+export function cifMissing(form: Pick<ApplicationForm, "export_terms" | "invoice_currency" | "exchange_rate" | "igst_on" | "igst_percent" | "cif_freight" | "cif_insurance" | "other_charge">) {
+  if (!isCif(form.export_terms)) return [];
+  const missing: string[] = CIF_CHARGES.filter(([path]) => notEntered(form[path])).map(([, label]) => label);
+  if (form.igst_on && !Number(form.igst_percent)) missing.push("IGST %");
+  if (form.igst_on && form.invoice_currency !== "INR" && !Number(form.exchange_rate)) missing.push(DOLLAR_RATE);
+  return missing;
+}
+
+/** Choosing CIF switches on the IGST and the charges, and asks for each amount. Leaving CIF takes them off again. */
+export function switchCif(form: UseFormReturn<ApplicationForm>, on: boolean) {
+  const set = (path: any, value: any) => form.setValue(path, value, { shouldDirty: true });
+  set("igst_on", on);
+  set("charges_on", on);
+  if (!on) return;
+  if (!Number(form.getValues("igst_percent"))) set("igst_percent", 18);
+  for (const [path] of CIF_CHARGES) if (!Number(form.getValues(path))) set(path, null);
+}
+
+/** The red line above the charges, until every one of them is entered. */
+export function CifReminder({ missing }: { missing: string[] }) {
+  if (!missing.length) return null;
+  return (
+    <p role="alert" className="mb-2 border-l-4 border-t-2 border-red-600 bg-red-50 px-2 py-1 text-xs font-medium text-red-700">
+      CIF: enter {missing.join(", ")} before going on. Type 0 where there is none.
+    </p>
+  );
+}
+
 /** What a CIF price already includes, the IGST on its rupee value and the transit note of a proforma. */
 export function CifOptions({ form, disabled, cif }: FormProps & { cif?: Totals["cif"] }) {
   if (!isCif(form.watch("export_terms"))) return null;
   const currency = form.watch("invoice_currency") || "USD";
+  function enterCharge(path: (typeof CIF_CHARGES)[number][0], typed: string) {
+    form.setValue(path, typed === "" ? null : Math.max(0, Number(typed) || 0), { shouldDirty: true });
+    // Proformas saved before this choice have it off, which would leave the amount out.
+    if (path === "other_charge" && Number(typed) > 0) form.setValue("charges_on", true, { shouldDirty: true });
+  }
   const rupees = (n: number) => `₹ ${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return (
     <>
-      {([["cif_insurance", "Insurance"], ["cif_freight", "Freight"]] as const).map(([path, label]) => (
+      {CIF_CHARGES.map(([path, label, hint]) => (
         <label key={path} className="flex items-center gap-1.5">
           <span className="font-medium">{label} ({currency})</span>
-          <input aria-label={`${label} included in the CIF price`} inputMode="decimal" type="number" step="0.01" min="0" disabled={disabled} className={`${BOX} w-20 tabular-nums`} value={form.watch(path) || ""} onChange={(e) => form.setValue(path, Math.max(0, Number(e.target.value) || 0), { shouldDirty: true })} />
+          <input aria-label={hint} title={hint} aria-invalid={notEntered(form.watch(path))} inputMode="decimal" type="number" step="0.01" min="0" disabled={disabled} className={`${BOX} w-20 tabular-nums ${notEntered(form.watch(path)) ? RED : ""}`} value={form.watch(path) ?? ""} onChange={(e) => enterCharge(path, e.target.value)} />
         </label>
       ))}
       <IgstOption form={form} disabled={disabled} proforma />

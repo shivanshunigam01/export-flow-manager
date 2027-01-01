@@ -6,8 +6,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/auth-context";
 import { api, fetchPreview } from "@/lib/api";
+import { askToOpenTab, openTab } from "@/lib/new-tab";
 import { applicationPayload, emptyRow, formValues, FROM_SETTINGS, joinList, piecesPer, splitList, type ApplicationForm } from "./schema";
-import { ChargesOption, CifOptions, DollarRate, isCif, IgstOption, LoadNumber, ProformaOptions, useDollarRate } from "./form-options";
+import { ChargesOption, cifMissing, CifOptions, CifReminder, DollarRate, isCif, switchCif, IgstOption, LoadNumber, ProformaOptions, useDollarRate } from "./form-options";
 import { supplierNames, toggleSupplier } from "./parties";
 import { OPTIONAL_LISTS, SheetEditor, type ListName, type PickOption, type SheetKind, type Totals } from "./sheet-editor";
 import { ColourGuide } from "./field-source";
@@ -298,7 +299,22 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
     [getValues, set],
   );
 
+  const cif = Boolean(proforma) && isCif(form.watch("export_terms"));
+  const cifBefore = useRef(cif);
+  useEffect(() => {
+    if (cifBefore.current === cif) return;
+    cifBefore.current = cif;
+    if (!readOnly) switchCif(form, cif);
+  }, [cif, form, readOnly]);
+  form.watch(["igst_on", "igst_percent", "invoice_currency", "exchange_rate", "cif_freight", "cif_insurance", "other_charge"]);
+  const missing = cif && !readOnly ? cifMissing(getValues()) : [];
+
   async function save(data: ApplicationForm) {
+    const empty = proforma ? cifMissing(data) : [];
+    if (empty.length) {
+      toast.error(`CIF: enter ${empty.join(", ")} before saving. Type 0 where there is none.`);
+      return false;
+    }
     // Destination may be typed as "LUSAKA, ZAMBIA". Country access and rules need the country itself.
     const words = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
     const typed = data.final_destination_text.trim();
@@ -312,16 +328,16 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
   /** Opens this sheet without the side panel and header. What is typed here is saved first, so both tabs show the same. */
   async function openFormat() {
     (document.activeElement as HTMLElement | null)?.blur?.();
-    const blocked = () => toast.error("The browser blocked the new tab. Allow pop-ups for this site, then click again.");
     const base = proforma ? "/proforma" : "/applications";
     const address = (id: string) => `${base}/${id}?view=format${proforma ? "" : `&sheet=${tab}`}`;
     if (!form.formState.isDirty) {
       const start = new URLSearchParams(window.location.search);
       start.set("view", "format");
-      if (!window.open(recordId ? address(recordId) : `${base}/new?${start}`, "_blank")) blocked();
+      const url = recordId ? address(recordId) : `${base}/new?${start}`;
+      if (!openTab(url)) askToOpenTab(url);
       return;
     }
-    const view = window.open("", "_blank"); // Before waiting, otherwise it is blocked as a pop-up.
+    const view = openTab(); // Before waiting, otherwise it is blocked as a pop-up.
     let result: string | boolean | void = false;
     await handleSubmit(async (data) => {
       result = await save(data);
@@ -329,24 +345,28 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
     const id = recordId ?? (typeof result === "string" ? result : "");
     if ((result as unknown) === false || !id) view?.close();
     else if (view) view.location.href = address(id);
-    else blocked();
+    else askToOpenTab(address(id));
   }
 
   async function open(type: SheetKind | "xlsx" | "proforma_xlsx") {
     const excel = type.endsWith("xlsx");
     // The window has to be opened before waiting, otherwise the browser treats it as a pop-up.
-    const view = excel ? null : window.open("", "_blank");
+    const view = excel ? null : openTab();
     setBusy(excel ? "xlsx" : "pdf");
     try {
       const url = URL.createObjectURL(await fetchPreview(type, applicationPayload(getValues())));
+      const release = () => setTimeout(() => URL.revokeObjectURL(url), 60_000);
       if (view) view.location.href = url;
-      else {
+      else if (!excel) {
+        askToOpenTab(url, release); // The file is kept until the user answers.
+        return;
+      } else {
         const a = document.createElement("a");
         a.href = url;
-        a.download = excel ? `${((proforma ? getValues("proforma_no") : getValues("invoice_no")) || appNo || "Export application").replace(/[\\/:*?"<>|]/g, "-")}.xlsx` : `${type}.pdf`;
+        a.download = `${((proforma ? getValues("proforma_no") : getValues("invoice_no")) || appNo || "Export application").replace(/[\\/:*?"<>|]/g, "-")}.xlsx`;
         a.click();
       }
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      release();
     } catch (e: any) {
       view?.close();
       toast.error(e.message ?? "The file could not be created");
@@ -406,9 +426,10 @@ export function ApplicationForm({ proforma, initialValues, appNo, recordId, revi
             )}
           </div>
         </div>
+        <CifReminder missing={missing} />
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-2 text-xs">
           {proforma ? <ProformaOptions form={form} disabled={readOnly} /> : <LoadNumber form={form} disabled={readOnly} />}
-          {(!proforma || currency === "INR" || isCif(form.watch("export_terms"))) && <DollarRate form={form} disabled={readOnly} proforma={proforma} />}
+          {(!proforma || currency === "INR" || cif) && <DollarRate form={form} disabled={readOnly} proforma={proforma} />}
           {proforma && <CifOptions form={form} disabled={readOnly} cif={totals?.cif} />}
           {(tab === "invoice" || tab === "inr_invoice") && <ChargesOption key={`charges-${tab}`} form={form} disabled={readOnly} inr={tab === "inr_invoice"} />}
           {(tab === "invoice" || tab === "inr_invoice") && <IgstOption key={tab} form={form} disabled={readOnly} inr={tab === "inr_invoice"} />}

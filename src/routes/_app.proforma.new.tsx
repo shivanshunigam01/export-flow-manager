@@ -27,6 +27,7 @@ function NewProforma() {
     try {
       const saved = await api<any>("/api/proformas", { method: "POST", json: savePayload(data) });
       void qc.invalidateQueries({ queryKey: ["proformas"] });
+      void qc.invalidateQueries({ queryKey: ["master", "products"] }); // New products were added to it.
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast.success(`Proforma ${saved.proforma_no} saved`);
       void navigate({ to: "/proforma/$id", params: { id: saved.id }, search: formatOnly ? { view: "format" } : {} });
